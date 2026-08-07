@@ -19,6 +19,7 @@ var CV_EMPTY = '暂无历史消息'
 var CV_TODO = '功能开发中'
 var CV_COPIED = '已复制'
 var CV_COPY_FAIL = '复制失败，浏览器不允许写剪贴板'
+var CV_PUSH_FAIL = '发送失败，浏览器不允许本地存储'
 var CV_DROP_FAIL = '删除失败，浏览器不允许本地存储'
 var CV_PICK_NONE = '选择消息'
 var CV_VOICE_SUM = '[语音]'                // 会话行摘要里语音消息的占位
@@ -52,13 +53,37 @@ var CV_MIC_QUIET = '未识别到语音，请重新识别'
 var CV_MIC_NET = '语音识别服务链接失败'
 var CV_VOICE_LANG = 'zh-CN'                // 识别语种，全站中文，不跟随系统
 
+// 转账。金额一律以「分」的整数存与算，只有显示那一步才换成两位小数 ——
+// 存元的小数会在归一化与比较上引出浮点误差
+var CV_PAY_SUM = '[转账]'                  // 会话行摘要里转账消息的前缀，后面跟金额
+var CV_PAY_SIGN = '¥'
+var CV_PAY_MAX = 2000000                   // 单笔上限，分
+var CV_PAY_INT = 8                         // 整数位上限，只用来裁输入，真正的判定走 CV_PAY_MAX
+var CV_PAY_CAP = '单笔上限 ' + CV_PAY_SIGN + '20,000.00'
+var CV_PAY_OVER = '已超出单笔上限'
+var CV_PAY_TAKEN = '已收款'
+var CV_PAY_TAKE_FAIL = '收款失败，浏览器不允许本地存储'
+var CV_PAY_EYEBROW = 'TRANSFER'            // 卡上状态行右端那枚小标，与弹窗标题下面那行同一个词
+
+// 转账卡底部与详情弹窗里的状态文案。同一条转账在两处措辞不同：
+// 卡上要说「现在能做什么」，详情里要说「现在是什么状态」
+var CV_PAY_CARD = {
+  meWait: '待对方收款', meGot: '对方已收款',
+  taWait: '点击收款',   taGot: '已收款'
+}
+var CV_PAY_VIEW = {
+  meWait: '等待对方确认收款', meGot: '对方已收款',
+  taWait: '待收款',           taGot: '已收款'
+}
+
 // 底栏加号弹出的面板，一行四个、按数组顺序排。
-// 带 act 的「语音」是真的，其余仍是壳、点了只弹一句提示，
+// 带 act 的「语音」「转账」是真的，其余仍是壳、点了只弹一句提示，
 // 之后接真功能时给各项补上 act 即可，排布不用动
 var CV_MORE = [
   { name: '重回',     icon: 'refresh' },
   { name: '语音',     icon: 'mic', act: 'voice-open' },
-  { name: '转账',     icon: 'transfer-h' },
+  { name: '转账',     icon: 'transfer-h', act: 'pay-new' },
+  { name: '表情',     icon: 'face-plus' },
   { name: '照片',     icon: 'camera' },
   { name: '相册',     icon: 'gallery3' },
   { name: '语音通话', icon: 'phone' },
@@ -88,9 +113,14 @@ var CV_MENU_GAP = 8              // 菜单与气泡之间
 var CV_MENU_EDGE = 12            // 菜单离屏幕两侧
 var CV_MENU_SAFE = 8             // 菜单离顶栏 / 底栏
 
-// 本期没有接模型，对方不会自动回复。为了能看到对方那一侧的气泡、头像与连续效果，
-// 第一次进某个好友的会话时塞这两条。接真实回复时删掉它与 cvSeed() 即可，其余不动
-var CV_SEED = ['在忙吗？', '有空的话陪我聊会儿天吧。']
+// 本期没有接模型，对方不会自动回复。为了能看到对方那一侧的气泡、头像、连续效果
+// 与转账的收款流程，第一次进某个好友的会话时塞这三条。
+// 接真实回复时删掉它与 cvSeed() 即可，其余不动
+var CV_SEED = [
+  { text: '在忙吗？' },
+  { text: '有空的话陪我聊会儿天吧。' },
+  { kind: 'transfer', amt: 5200, text: '请你喝奶茶' }
+]
 
 var _cvAll = null                // 全部会话，null 表示还没从存储里读过；读过之后它就是唯一真相
 var _cvSeq = 0
@@ -124,6 +154,17 @@ var _cvVoiceInputEl = null
 var _cvVoiceMicEl = null
 var _cvVoiceMicTextEl = null
 var _cvVoiceSendEl = null
+var _cvPayModalEl = null
+var _cvPayAmtEl = null           // 金额条整块，超上限时下划线跟着提示行一起变深
+var _cvPayInputEl = null
+var _cvPayMemoEl = null
+var _cvPayHintEl = null
+var _cvPaySendEl = null
+var _cvPayViewEl = null
+var _cvPvNumEl = null
+var _cvPvNoteEl = null
+var _cvPvStateEl = null
+var _cvPvTimeEl = null
 
 var _cvPlayEl = null             // 正在「播放」的那条语音气泡，同时只允许一条
 var _cvPlayTimer = 0
@@ -135,20 +176,41 @@ var _cvSrFinal = ''              // 本次开录累计的最终结果
 var _cvSrErr = false             // 已经因为出错弹过提示，onend 不再重复弹
 
 // ===== 数据归一化 =====
+// 只认这两个特例，其余（含没有这个字段的旧数据）一律当文字
+function cvKind(k) {
+  return k === 'voice' || k === 'transfer' ? k : 'text'
+}
+
+// 存下来的金额换成合法的「分」。非法一律 0，调用方拿它当「这条转账不成立」
+function cvPayCents(v) {
+  if (typeof v !== 'number' || !isFinite(v)) return 0
+  var n = Math.round(v)
+  return n > 0 && n <= CV_PAY_MAX ? n : 0
+}
+
 // 存储是用户可以随手改的，读回来的一律不能信
 function cvNormalizeMsg(raw) {
   var src = raw && typeof raw === 'object' ? raw : {}
   var text = typeof src.text === 'string' ? src.text : ''
-  if (!text) return null                     // 空气泡在页面上没有意义
+  var kind = cvKind(src.kind)
+  // 转账认金额、其余认文字：各自缺了那一件，这条消息在页面上就没有意义
+  // （转账的 text 是选填的留言，空着照样是一张完整的卡）
+  var amt = kind === 'transfer' ? cvPayCents(src.amt) : 0
+  if (kind === 'transfer' ? !amt : !text) return null
+
   _cvSeq++
-  return {
+  var m = {
     id: typeof src.id === 'string' && src.id ? src.id : 'm' + _cvSeq,
     me: src.me === true,
-    // 只认这一个特例，其余（含没有这个字段的旧数据）一律当文字
-    kind: src.kind === 'voice' ? 'voice' : 'text',
+    kind: kind,
     text: text,
     at: typeof src.at === 'number' && isFinite(src.at) ? src.at : 0
   }
+  if (kind === 'transfer') {
+    m.amt = amt
+    m.got = src.got === true
+  }
+  return m
 }
 
 function cvNormalizeAll(raw) {
@@ -190,9 +252,12 @@ function cvLast(id) {
 }
 
 // 会话行的摘要文案。语音条在列表里只显示占位 —— 那条消息在页面上本来就是听的，
-// 把模拟出来的文字摊在列表上会露馅
+// 把模拟出来的文字摊在列表上会露馅。
+// 转账反过来要带上金额：那是它最该在列表里被一眼看到的东西，也没什么好藏的
 function cvSummary(m) {
-  return m.kind === 'voice' ? CV_VOICE_SUM : m.text
+  if (m.kind === 'voice') return CV_VOICE_SUM
+  if (m.kind === 'transfer') return CV_PAY_SUM + ' ' + CV_PAY_SIGN + cvPayText(m.amt)
+  return m.text
 }
 
 // 好友没了，会话跟着走 —— 留着只会变成永远读不到的垃圾
@@ -208,20 +273,26 @@ function cvClearAll() {
   storeRemove(CV_MSG_KEY)
 }
 
-// 落盘失败保持内存干净并弹提示，绝不假装发送成功
-function cvPush(id, me, text, kind) {
+// 落盘失败保持内存干净并弹提示，绝不假装发送成功。
+// amt 只有 kind 为 transfer 时才用得上，单位是分
+function cvPush(id, me, text, kind, amt) {
   var all = cvAll()
   var had = Object.prototype.hasOwnProperty.call(all, id)
   var before = had ? all[id] : null
 
   _cvSeq++
-  all[id] = (before || []).concat([{
+  var row = {
     id: 'm' + Date.now() + '-' + _cvSeq,
     me: me,
-    kind: kind === 'voice' ? 'voice' : 'text',
+    kind: cvKind(kind),
     text: text,
     at: Date.now()
-  }])
+  }
+  if (row.kind === 'transfer') {
+    row.amt = amt
+    row.got = false                          // 刚发出去的转账一定是待收款
+  }
+  all[id] = (before || []).concat([row])
 
   if (cvSave()) return true
 
@@ -268,14 +339,20 @@ function cvSeed(id) {
   var now = Date.now()
   var rows = []
   for (var i = 0; i < CV_SEED.length; i++) {
+    var s = CV_SEED[i]
     _cvSeq++
-    rows.push({
+    var row = {
       id: 'm' + now + '-' + _cvSeq,
       me: false,
-      kind: 'text',
-      text: CV_SEED[i],
+      kind: cvKind(s.kind),
+      text: s.text,
       at: now - (CV_SEED.length - i) * 60000
-    })
+    }
+    if (row.kind === 'transfer') {
+      row.amt = s.amt
+      row.got = false
+    }
+    rows.push(row)
   }
 
   all[id] = rows
@@ -386,7 +463,9 @@ function buildChatRoomPage() {
     // 弹窗与 .cv-body 平级：放进滚动区会跟着消息一起滚
     cvMoreModalHtml() +
     cvMenuModalHtml() +
-    cvVoiceModalHtml()
+    cvVoiceModalHtml() +
+    cvPayModalHtml() +
+    cvPayViewHtml()
 
   app.appendChild(el)
 
@@ -412,6 +491,17 @@ function buildChatRoomPage() {
   _cvVoiceMicEl = el.querySelector('.cv-voice-mic')
   _cvVoiceMicTextEl = el.querySelector('.cv-voice-mic-text')
   _cvVoiceSendEl = el.querySelector('.cv-voice-send')
+  _cvPayModalEl = el.querySelector('.cv-pay-modal')
+  _cvPayAmtEl = el.querySelector('.cv-pay-amt')
+  _cvPayInputEl = el.querySelector('.cv-pay-input')
+  _cvPayMemoEl = el.querySelector('.cv-pay-memo-input')
+  _cvPayHintEl = el.querySelector('.cv-pay-hint')
+  _cvPaySendEl = el.querySelector('.cv-pay-send')
+  _cvPayViewEl = el.querySelector('.cv-pay-view')
+  _cvPvNumEl = el.querySelector('.cv-pv-num')
+  _cvPvNoteEl = el.querySelector('.cv-pv-note')
+  _cvPvStateEl = el.querySelector('.cv-pv-state')
+  _cvPvTimeEl = el.querySelector('.cv-pv-time')
 
   _cvEmptyEl.textContent = CV_EMPTY
 
@@ -492,6 +582,67 @@ function cvVoiceModalHtml() {
          '</div>'
 }
 
+// 加号面板里「转账」弹出的写转账弹窗：居中卡片，骨架与写语音那张同一套。
+// 卡里从上到下是金额条、上限提示、留言、两颗按钮 —— 金额是主角，所以它独占一条下划线，
+// 不像留言那样收在灰底槽里
+function cvPayModalHtml() {
+  return '<div class="api-modal cv-pay-modal" hidden>' +
+           '<div class="api-modal-scrim" data-act="pay-close"></div>' +
+           '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="转账">' +
+             '<div class="api-modal-head">' +
+               '<h2 class="api-modal-title">转账</h2>' +
+               '<div class="api-modal-eyebrow">TRANSFER</div>' +
+             '</div>' +
+             // type 只能是 text：number 会带上浏览器自己那对上下箭头，
+             // 还会在非法输入时把 value 读成空字符串，本页的过滤就没法做了
+             '<div class="cv-pay-amt">' +
+               '<span class="cv-pay-sign">' + CV_PAY_SIGN + '</span>' +
+               '<input class="cv-pay-input" type="text" inputmode="decimal" aria-label="转账金额"' +
+                     ' placeholder="0.00" autocomplete="off" autocorrect="off"' +
+                     ' spellcheck="false">' +
+             '</div>' +
+             '<div class="cv-pay-hint">' + CV_PAY_CAP + '</div>' +
+             '<div class="cv-pay-memo">' +
+               '<input class="cv-pay-memo-input" type="text" maxlength="24" aria-label="转账说明"' +
+                     ' placeholder="添加转账说明「选填」" autocomplete="off" autocorrect="off"' +
+                     ' spellcheck="false">' +
+             '</div>' +
+             '<div class="api-modal-foot">' +
+               '<div class="api-btn-row cv-pay-row">' +
+                 '<button class="api-btn" type="button" data-act="pay-close">取消</button>' +
+                 '<button class="api-btn api-btn-primary cv-pay-send is-idle" type="button" data-act="pay-send">转账</button>' +
+               '</div>' +
+             '</div>' +
+           '</div>' +
+         '</div>'
+}
+
+// 点转账卡弹出的详情弹窗：一张收据，圆 → 金额 → 留言 → 落款（状态 + 时间）自上而下居中。
+// 这里不摆标题条 —— 圆和金额已经把「这是一笔转账」说完了，再压一行标题只会把卡撑高。
+// 内容每次打开由 cvOpenPayView() 现填，收下与否记在弹窗根上的 is-got
+function cvPayViewHtml() {
+  return '<div class="api-modal cv-pay-view" hidden>' +
+           '<div class="api-modal-scrim" data-act="pv-close"></div>' +
+           '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="转账详情">' +
+             // 两枚图标都在结构里，靠 is-got 换露哪一枚，与语音条的播放/暂停同一个处理
+             '<div class="cv-pv-ring">' +
+               '<re-icon class="cv-pv-ico-wait" icon="transfer-h" size="26"></re-icon>' +
+               '<re-icon class="cv-pv-ico-got" icon="check" size="26"></re-icon>' +
+             '</div>' +
+             '<div class="cv-pv-num"></div>' +
+             '<div class="cv-pv-note" hidden></div>' +
+             // 状态与时间收进同一块通栏色带里，与转账卡下半那条是同一个说法
+             '<div class="cv-pv-foot">' +
+               '<div class="cv-pv-state"></div>' +
+               '<div class="cv-pv-time"></div>' +
+             '</div>' +
+             '<div class="api-modal-foot">' +
+               '<button class="api-btn" type="button" data-act="pv-close">关闭</button>' +
+             '</div>' +
+           '</div>' +
+         '</div>'
+}
+
 // ===== 事件 =====
 function cvBindEvents(el) {
   var back = el.querySelector('.cv-back')
@@ -514,6 +665,11 @@ function cvBindEvents(el) {
       if (name === 'voice-mic') { cvMicToggle(); return }
       if (name === 'voice-send') { cvVoiceSend(); return }
       if (name === 'voice-play') { cvVoiceTap(act); return }
+      if (name === 'pay-new') { cvOpenPay(); return }
+      if (name === 'pay-close') { cvClosePay(); return }
+      if (name === 'pay-send') { cvPaySend(); return }
+      if (name === 'pay-open') { cvPayTap(act); return }
+      if (name === 'pv-close') { cvClosePayView(); return }
       if (name === 'more-open') { cvOpenMore(); return }
       if (name === 'more-close') { cvCloseMore(); return }
       if (name === 'menu-close') { cvCloseMenu(); return }
@@ -529,6 +685,14 @@ function cvBindEvents(el) {
   })
 
   _cvVoiceInputEl.addEventListener('input', cvVoicePaint)
+
+  // 非法字符当场剔掉。回写 value 会把光标顶到末尾，但只在真敲进非法字符时才发生，
+  // 那一下光标本来就在末尾
+  _cvPayInputEl.addEventListener('input', function() {
+    var t = cvPayClean(_cvPayInputEl.value)
+    if (t !== _cvPayInputEl.value) _cvPayInputEl.value = t
+    cvPayPaint()
+  })
 
   _cvInputEl.addEventListener('input', function() {
     cvAutoGrow()
@@ -670,9 +834,10 @@ function cvRowHtml(m, first, last, avatar) {
   // 勾选圈平时 display: none，只有多选态才占位 —— 写死在结构里，
   // 进出多选就不用重画整份列表
   // 语音是两件：气泡本体，加上展开才出现的文字块，它们是兄弟不是父子
-  var bubble = m.kind === 'voice'
-    ? cvVoiceHtml(m)
-    : '<span class="cv-bubble">' + escapeHtml(m.text) + '</span>'
+  var bubble
+  if (m.kind === 'voice') bubble = cvVoiceHtml(m)
+  else if (m.kind === 'transfer') bubble = cvPayHtml(m)
+  else bubble = '<span class="cv-bubble">' + escapeHtml(m.text) + '</span>'
 
   return '<div class="' + cls + '" data-id="' + escapeHtml(m.id) + '">' +
            '<span class="cv-check"><re-icon icon="check" size="12"></re-icon></span>' +
@@ -784,6 +949,170 @@ function cvStopPlay() {
   _cvPlayEl = null
 }
 
+// ===== 转账 =====
+// 分换成显示用的两位小数，三位一撇。不带 ¥，符号由各处自己拼 ——
+// 卡上的 ¥ 要单独收小一档，混在这里出不来
+function cvPayText(cents) {
+  var s = (cents / 100).toFixed(2)
+  var dot = s.indexOf('.')
+  return s.slice(0, dot).replace(/\B(?=(\d{3})+$)/g, ',') + s.slice(dot)
+}
+
+// 金额的显示片段。¥ 单独收在 <i> 里：它要比数字小一档、还要提到数字的肩上，
+// 混在纯文本里出不来。卡与详情弹窗共用这一份，两处的金额才是同一个长相
+function cvPayNumHtml(cents) {
+  return '<i>' + CV_PAY_SIGN + '</i>' + cvPayText(cents)
+}
+
+// 输入框里现敲的字换成合法的「分」。非法、超上限一律 0 —— 发送键跟着压暗
+function cvPayParse(s) {
+  var t = String(s).trim()
+  if (!/^\d*(\.\d{0,2})?$/.test(t)) return 0
+  var n = Math.round(parseFloat(t) * 100)
+  if (!isFinite(n) || n <= 0 || n > CV_PAY_MAX) return 0
+  return n
+}
+
+// 只留数字与一个小数点，整数最多 8 位、小数最多 2 位。
+// 这里不判上限：超了要留在框里让人看见，由提示行说清，直接截掉会像是自己少打了一位
+function cvPayClean(s) {
+  var parts = s.replace(/[^\d.]/g, '').split('.')
+  var head = parts[0].slice(0, CV_PAY_INT)
+  if (parts.length < 2) return head
+  return head + '.' + parts.slice(1).join('').slice(0, 2)
+}
+
+function cvPayState(m, words) {
+  if (m.me) return m.got ? words.meGot : words.meWait
+  return m.got ? words.taGot : words.taWait
+}
+
+// 一张转账卡：上半是圆图标 + 金额 + 留言，下半隔一条齿孔线写状态。
+// 卡宽定死一档，金额位数不同也不跟着抖 —— 一列转账排下来边缘才是齐的。
+// 状态行两端对齐：左边是状态文案，右端压一枚 TRANSFER 小标 ——
+// 那半行本来是空的，全站的大写拉丁小标正好填上，也让这张卡一眼与文字气泡分开
+function cvPayHtml(m) {
+  return '<span class="cv-bubble cv-pay' + (m.got ? ' is-got' : '') + '" data-act="pay-open">' +
+           '<span class="cv-pay-top">' +
+             // 两枚图标都在结构里，靠 is-got 换露哪一枚，与语音条的播放/暂停同一个处理
+             '<span class="cv-pay-ring">' +
+               '<re-icon class="cv-pay-ico-wait" icon="transfer-h" size="18"></re-icon>' +
+               '<re-icon class="cv-pay-ico-got" icon="check" size="18"></re-icon>' +
+             '</span>' +
+             '<span class="cv-pay-main">' +
+               '<span class="cv-pay-num">' + cvPayNumHtml(m.amt) + '</span>' +
+               (m.text ? '<span class="cv-pay-note">' + escapeHtml(m.text) + '</span>' : '') +
+             '</span>' +
+           '</span>' +
+           '<span class="cv-pay-state">' +
+             '<span class="cv-pay-word">' + escapeHtml(cvPayState(m, CV_PAY_CARD)) + '</span>' +
+             '<span class="cv-pay-eyebrow">' + CV_PAY_EYEBROW + '</span>' +
+           '</span>' +
+         '</span>'
+}
+
+// 对方发来的还没收：点一下就是收下。其余情况（我发的、已经收过的）点开详情
+function cvPayTap(card) {
+  // 长按刚弹出菜单时抬手也会补一次 click，这一下不能顺手把钱收了
+  if (!_cvMenuModalEl.hidden) return
+
+  var row = card.closest('.cv-row')
+  if (!row) return
+  var m = cvFind(row.getAttribute('data-id'))
+  if (!m || m.kind !== 'transfer') return
+
+  if (!m.me && !m.got) { cvPayTake(m, card); return }
+  cvOpenPayView(m)
+}
+
+// 只改这一条的状态并就地刷那张卡，不重画整份列表 ——
+// 收款不该顺手把别人展开着的语音文字与正在走的波形一起收掉
+function cvPayTake(m, card) {
+  m.got = true
+  if (!cvSave()) {
+    m.got = false                            // 落盘失败就没收到，内存必须还原
+    showToast(CV_PAY_TAKE_FAIL)
+    return
+  }
+
+  card.classList.add('is-got')
+  // 只换状态那句，不能写整个 .cv-pay-state —— 它里面还有右端那枚 TRANSFER 小标
+  var word = card.querySelector('.cv-pay-word')
+  if (word) word.textContent = cvPayState(m, CV_PAY_CARD)
+  showToast(CV_PAY_TAKEN)
+}
+
+// ===== 写转账弹窗 =====
+function cvOpenPay() {
+  cvCloseMore()                              // 它是加号面板的下级，这一项真的做了事，面板该收起
+  _cvInputEl.blur()                          // 底栏那个输入框的软键盘不能压着弹窗
+
+  _cvPayInputEl.value = ''
+  _cvPayMemoEl.value = ''
+  cvPayPaint()
+  ctShowModal(_cvPayModalEl)
+}
+
+function cvClosePay() {
+  ctHideModal(_cvPayModalEl)
+}
+
+// 发送键的明暗、提示行与金额条的下划线都从这一处刷。
+// 超上限单独说一句：金额留在框里不截掉，不说清就成了「点了没反应」；
+// 下划线跟着一起变深 —— 提示行离金额有一段，只换那一行的字色容易被看漏
+function cvPayPaint() {
+  var raw = _cvPayInputEl.value.trim()
+  var cents = cvPayParse(raw)
+  var over = !cents && parseFloat(raw) > CV_PAY_MAX / 100
+
+  if (cents) _cvPaySendEl.classList.remove('is-idle')
+  else _cvPaySendEl.classList.add('is-idle')
+
+  _cvPayHintEl.textContent = over ? CV_PAY_OVER : CV_PAY_CAP
+  if (over) {
+    _cvPayHintEl.classList.add('is-warn')
+    _cvPayAmtEl.classList.add('is-warn')
+  } else {
+    _cvPayHintEl.classList.remove('is-warn')
+    _cvPayAmtEl.classList.remove('is-warn')
+  }
+}
+
+function cvPaySend() {
+  var cents = cvPayParse(_cvPayInputEl.value)
+  if (!cents) return                         // 金额不合法时转账键是压暗的，点了不发
+
+  var c = ctFindContact(_cvId)
+  if (!c) return                             // 好友在别处被删了，这条不该再落进去
+
+  if (!cvPush(_cvId, true, _cvPayMemoEl.value.trim(), 'transfer', cents)) {
+    showToast(CV_PUSH_FAIL)
+    return
+  }
+
+  cvClosePay()
+  cvRenderList(ctFace(c))
+  cvScrollBottom()
+}
+
+// ===== 转账详情弹窗 =====
+function cvOpenPayView(m) {
+  if (m.got) _cvPayViewEl.classList.add('is-got')
+  else _cvPayViewEl.classList.remove('is-got')
+
+  _cvPvNumEl.innerHTML = cvPayNumHtml(m.amt)   // 拼的全是自己算出来的数字，没有外来串
+  _cvPvNoteEl.textContent = m.text
+  _cvPvNoteEl.hidden = !m.text               // 没留言就不占位，留一条空槽比没有更难看
+  _cvPvStateEl.textContent = cvPayState(m, CV_PAY_VIEW)
+  _cvPvTimeEl.textContent = cvDayText(m.at) + ' ' + cvClock(m.at)
+
+  ctShowModal(_cvPayViewEl)
+}
+
+function cvClosePayView() {
+  ctHideModal(_cvPayViewEl)
+}
+
 // ===== 输入与发送 =====
 // 先归零再按 scrollHeight 量：不归零的话内容变短时量到的还是上一次的高度，只会越长越高
 function cvAutoGrow() {
@@ -810,7 +1139,7 @@ function cvSend() {
   if (!c) return                             // 好友在别处被删了，这条不该再落进去
 
   if (!cvPush(_cvId, true, text)) {
-    showToast('发送失败，浏览器不允许本地存储')
+    showToast(CV_PUSH_FAIL)
     return
   }
 
@@ -864,7 +1193,7 @@ function cvVoiceSend() {
   if (!c) return                             // 好友在别处被删了，这条不该再落进去
 
   if (!cvPush(_cvId, true, text, 'voice')) {
-    showToast('发送失败，浏览器不允许本地存储')
+    showToast(CV_PUSH_FAIL)
     return
   }
 
@@ -1074,10 +1403,16 @@ function cvDropMsgs(ids) {
 }
 
 // ===== 菜单里的三项真动作 =====
+// 转账卡上没有正文，复制的是金额加留言 —— 复制一张空白只会像是复制失败了
+function cvCopyText(m) {
+  if (m.kind !== 'transfer') return m.text
+  return CV_PAY_SIGN + cvPayText(m.amt) + (m.text ? ' ' + m.text : '')
+}
+
 function cvMenuCopy() {
   var m = cvFind(_cvMenuMsgId)
   cvCloseMenu()                              // 这一项真的做了事，收起菜单
-  if (m) cvCopy(m.text)
+  if (m) cvCopy(cvCopyText(m))
 }
 
 function cvMenuDelete() {
@@ -1189,6 +1524,8 @@ function openChatRoom(contactId) {
   cvResetInput()
   cvCloseMore()                              // 面板挂在常驻 DOM 上，不收起的话下次打开还开着
   cvCloseVoice()
+  cvClosePay()
+  cvClosePayView()
 
   _cvEl.setAttribute('aria-hidden', 'false')
 
@@ -1209,6 +1546,8 @@ function closeChatRoom() {
   cvCloseMore()                              // 面板不能留在屏幕上跟着页面一起滑出去
   cvCloseMenu()
   cvCloseVoice()                             // 顺带把还开着的麦克风关掉
+  cvClosePay()
+  cvClosePayView()
   cvStopPlay()                               // 播放的计时器不能跟着页面滑走还挂着
   cvExitPick()                               // 多选态也不能跟着滑出去，下次进来还得是它
   _cvEl.classList.remove('show')

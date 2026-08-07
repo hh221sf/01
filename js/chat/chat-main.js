@@ -348,7 +348,7 @@ function ctHeroHtml() {
            '</div>' +
            '<div class="ct-hero-acts" aria-hidden="true">' +
              '<re-icon icon="bell" size="22"></re-icon>' +
-             '<re-icon icon="grid" size="22"></re-icon>' +
+             '<re-icon icon="widget4" size="22"></re-icon>' +
            '</div>' +
          '</div>'
 }

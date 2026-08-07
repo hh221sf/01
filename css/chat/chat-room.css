@@ -799,6 +799,356 @@
   color: var(--c-hint);
 }
 
+/* ===== 转账卡 ===== */
+/* 与语音条同一个思路：卡里所有颜色都走 currentColor（气泡的字色），
+ * 我方 / 对方、白天 / 夜间四种组合自动跟着走，不为转账卡另写一套变量。
+ * 需要压透明度的底色都画在伪元素上 —— 直接给容器降透明度会把图标和字一起带淡。
+ * 形态往「收据」上靠：上半是金额、下半是落款，两块靠底色深浅分开，中间不画线 ——
+ * 一张两色的卡本来就断得干净，再压一条线只是多一道横杠 */
+.cv-bubble.cv-pay {
+  display: flex;
+  flex-direction: column;
+  width: 196px;                  /* 定死一档：金额位数不同，一列卡的边缘也该是齐的 */
+  padding: 0;                    /* 内边距下放到上下两块自己身上，底色才铺得到边 */
+  overflow: hidden;              /* 下半那条色带要被气泡的圆角裁住，否则会顶出两个直角 */
+  white-space: normal;           /* 气泡基座是 pre-wrap，这张卡里的换行由各块自己管 */
+  cursor: pointer;
+  -webkit-user-select: none;     /* 长按是弹菜单，不该顺手选中里面的字 */
+  user-select: none;
+  transition: transform 0.15s var(--ease);
+}
+/* 按压缩整张卡：这张卡本身就是一颗按钮（收款 / 看详情），
+ * 不像加号面板那样只缩里面的圆 —— 那里缩整颗会把下面的文字一起糊掉，这里没有那层文字 */
+.cv-bubble.cv-pay:active { transform: scale(0.97); }
+
+/* 已收款：上半整块压暗，状态那行留在原亮度 —— 「已收款」是这时候最该读到的一句 */
+.cv-pay-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 13px 12px;
+  transition: opacity var(--dur) var(--ease);
+}
+.cv-pay.is-got .cv-pay-top { opacity: 0.45; }
+
+.cv-pay-ring {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+}
+.cv-pay-ring::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.14;
+}
+.cv-pay-ring re-icon {
+  position: relative;            /* 压在上面那层底色之上 */
+  display: block;
+}
+
+/* 已收款翻成反色，成了一枚盖上去的印章，与详情弹窗里那个圆是同一个说法。
+ * 底色推到 0.6 而不是推满：上半块这时候还压着 0.45，实底会比压暗的金额还抢眼，主次就反了。
+ * 图标的颜色必须按我方 / 对方分开写 —— 气泡底色本来就是两个变量，
+ * 而 ::before 仍旧吃 .cv-pay-ring 自己的 currentColor，两者不能混在一处 */
+.cv-pay.is-got .cv-pay-ring::before { opacity: 0.6; }
+.cv-row.is-me .cv-pay.is-got .cv-pay-ring re-icon { color: var(--cv-me-bg); }
+.cv-row.is-ta .cv-pay.is-got .cv-pay-ring re-icon { color: var(--cv-ta-bg); }
+
+/* 两枚图标都在结构里、每次只露一枚，与 .cv-voice 的播放/暂停是同一个处理。
+ * 后面两条必须同时写，只写「已收款时藏 transfer」会变成这时候一枚都不剩 */
+.cv-pay .cv-pay-ico-got { display: none; }
+.cv-pay.is-got .cv-pay-ico-wait { display: none; }
+.cv-pay.is-got .cv-pay-ico-got { display: block; }
+
+.cv-pay-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.cv-pay-num {
+  display: block;
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.01em;       /* 数字排一长串会显松，收一点点才像一笔金额 */
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* ¥ 收两档、压暗并提到数字的肩上：这张卡的主角是数字，货币符号只是个前缀。
+ * 详情弹窗里那枚共用这一套观感，尺寸在各自那节里按字号再调 */
+.cv-pay-num i {
+  margin-right: 3px;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 400;
+  vertical-align: 0.22em;
+  letter-spacing: 0;
+  opacity: 0.6;
+}
+
+.cv-pay-note {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--row-value-size);
+  line-height: 1.3;
+  opacity: 0.62;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 落款行：左边状态、右端 TRANSFER 小标，两端对齐。
+ * 深浅落在两个子块自己身上而不是这一层 —— 状态是要读的，小标只是个水印，
+ * 压在同一层上就分不出主次了。基线对齐：两边字号不同，顶对齐会看着一高一低 */
+.cv-pay-state {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 9px 13px 10px;
+  font-size: var(--label-size);
+  line-height: 1.2;
+}
+
+/* 下半那条色带。铺满整块而不是只画一条线，上下就分开了，中间不必再有横杠。
+ * 仍旧走 currentColor + 伪元素：我方 / 对方、白天 / 夜间四种组合自动跟着走 ——
+ * 浅底上它是压深一档，深底上它是提亮一档，两个方向都成立 */
+.cv-pay-state::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  opacity: 0.07;
+}
+
+/* 这两块必须定位：色带是绝对定位的伪元素，会盖在普通流的文字之上 */
+.cv-pay-word {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  opacity: 0.6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 对方发来的还没收：这一行是「点击收款」，它是这张卡上唯一能按出结果的一句，
+ * 该比另外三种状态更亮 */
+.cv-row.is-ta .cv-pay:not(.is-got) .cv-pay-word { opacity: 0.85; }
+
+/* 与弹窗标题下面那行 .api-modal-eyebrow 同一套：大写、拉开字距、最弱的一档。
+ * letter-spacing 会在最后一个字母后面也加一份，右对齐要补等量负边距抵消 */
+.cv-pay-eyebrow {
+  position: relative;
+  flex: none;
+  margin-right: -0.16em;
+  font-weight: var(--label-weight);
+  letter-spacing: 0.16em;
+  opacity: 0.24;                 /* 拉开字距本身就抢眼，压得比状态那句低得多才退得回水印 */
+}
+
+/* ===== 写转账弹窗 ===== */
+/* 居中卡片，骨架与写语音那张同一套，本节只写卡里的东西。
+ * 金额独占一条下划线、留言收在灰底槽里 —— 两者不是一档东西，形态就不该一样 */
+.cv-pay-amt {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 0 4px 12px;
+  border-bottom: 1px solid var(--c-border-m);
+  transition: border-color var(--dur) var(--ease);
+}
+/* 超上限时下划线跟着提示行一起变深：提示行离金额有一段，只换那一行的字色容易被看漏 */
+.cv-pay-amt.is-warn { border-bottom-color: var(--c-text); }
+
+/* 与卡、详情弹窗上那枚 ¥ 是同一个长相：约六成字号、提到数字的肩上。
+ * 这里在 flex 行里，vertical-align 不生效，只能拿 transform 顶上去 */
+.cv-pay-sign {
+  flex: none;
+  font-size: 18px;
+  line-height: 1.2;
+  color: var(--c-sub);
+  transform: translateY(-0.34em);
+}
+
+.cv-pay-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: inherit;
+  /* 必须 >= 16px，否则 iOS 一聚焦就把整页放大 */
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--c-text);
+  font-variant-numeric: tabular-nums;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.cv-pay-input::placeholder { color: var(--c-hint); }
+
+/* 提示行常驻，超上限时只换文案与深浅，不做出现 / 消失 —— 那会让整张卡跳一下高度 */
+.cv-pay-hint {
+  margin: 9px 4px 0;
+  font-size: var(--row-value-size);
+  line-height: 1.3;
+  color: var(--c-hint);
+  transition: color var(--dur) var(--ease);
+}
+.cv-pay-hint.is-warn { color: var(--c-text); }
+
+.cv-pay-memo {
+  display: flex;
+  align-items: center;
+  margin-top: 16px;
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: var(--c-surface-2);
+}
+
+.cv-pay-memo-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: inherit;
+  /* 必须 >= 16px，否则 iOS 一聚焦就把整页放大 */
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--c-text);
+  -webkit-appearance: none;
+  appearance: none;
+}
+.cv-pay-memo-input::placeholder { color: var(--c-hint); }
+
+/* 与 .cv-voice-row 同一个处理：行自带的 margin-top 交给外面那层 .api-modal-foot 的 padding */
+.cv-pay-row { margin-top: 0; }
+
+/* 金额不合法：转账键压暗，点了也不发（拦在 cvPaySend() 里） */
+.cv-pay-send.is-idle,
+.cv-pay-send.is-idle:active {
+  background: var(--c-surface-2);
+  color: var(--c-hint);
+}
+
+/* ===== 转账详情弹窗 ===== */
+/* 一张收据：圆 → 金额 → 留言 → 状态 → 时间，整列居中。
+ * 卡片是纵向 flex，每一块都要 flex: none —— 不写的话圆会被压成椭圆 */
+.cv-pv-ring {
+  flex: none;
+  align-self: center;
+  width: 58px;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: var(--c-surface-2);
+  color: var(--c-accent-dark);   /* reicon 内部用 currentColor */
+}
+/* 已收款翻成深底浅字：这张卡上唯一的一处反色，用来一眼说明这笔已经结了 */
+.cv-pay-view.is-got .cv-pv-ring {
+  background: var(--c-text);
+  color: var(--c-bg);
+}
+.cv-pay-view .cv-pv-ico-got { display: none; }
+.cv-pay-view.is-got .cv-pv-ico-wait { display: none; }
+.cv-pay-view.is-got .cv-pv-ico-got { display: block; }
+
+.cv-pv-num {
+  flex: none;
+  margin-top: 16px;
+  text-align: center;
+  font-size: 32px;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--c-text);
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;         /* 上限那档是 ¥20,000.00，窄屏上宁可断行也不撑破卡 */
+}
+/* 与卡上那枚同一个长相，只是跟着 32px 的数字再放大一档 */
+.cv-pv-num i {
+  margin-right: 4px;
+  font-size: 19px;
+  font-style: normal;
+  font-weight: 400;
+  vertical-align: 0.22em;
+  letter-spacing: 0;
+  color: var(--c-sub);
+}
+
+/* 留言宽度跟着字走，不铺满整卡 —— 铺满就成了另一个输入槽的样子 */
+.cv-pv-note {
+  flex: none;
+  align-self: center;
+  max-width: 100%;
+  margin-top: 12px;
+  padding: 7px 14px;
+  border-radius: 14px;
+  background: var(--c-surface-2);
+  text-align: center;
+  font-size: var(--font-size-body);
+  line-height: 1.4;
+  color: var(--c-text);
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+/* 状态与时间是这张收据的落款，收进一块通栏色带里 ——
+ * 与转账卡下半那条是同一个说法：上下靠底色分开，中间不画线。
+ * 负边距要与 .api-modal-card 的左右内边距（18px）对齐，色带才铺得到卡的两边；
+ * 这一段落在卡的腰上，两侧都是直边，不必操心 28px 的圆角 */
+.cv-pv-foot {
+  position: relative;
+  flex: none;
+  margin: 18px -18px 0;
+  padding: 14px 18px 16px;
+}
+/* 底色画在伪元素上：直接给容器降透明度会把里面的字一起带淡。
+ * 走 --c-text 而不是 currentColor —— 这里不像气泡那样有两套字色可借 */
+.cv-pv-foot::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--c-text);
+  opacity: 0.05;
+}
+
+/* 这两块必须定位：色带是绝对定位的伪元素，会盖在普通流的文字之上 */
+.cv-pv-state {
+  position: relative;
+  flex: none;
+  text-align: center;
+  font-size: var(--row-value-size);
+  line-height: 1.3;
+  color: var(--c-sub);
+}
+
+.cv-pv-time {
+  position: relative;
+  flex: none;
+  margin-top: 5px;
+  text-align: center;
+  font-size: var(--label-size);
+  line-height: 1.3;
+  color: var(--c-hint);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ===== 夜间模式 ===== */
 /* 暗底上再压一层浅灰会糊成一片，对方那侧换成比页面底更暗的一档 */
 :root[data-theme="dark"] .cv-page {
@@ -836,4 +1186,10 @@
   .cv-voice-mic.is-on .cv-voice-mic-ring { animation: none; }
   .cv-voice-mic-ring { transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
   .cv-voice-mic:active .cv-voice-mic-ring { transform: none; }
+  /* 转账卡收款后的压暗、提示行与金额下划线的深浅都直接落位，不做过渡 */
+  .cv-pay-top,
+  .cv-pay-hint,
+  .cv-pay-amt { transition: none; }
+  .cv-bubble.cv-pay { transition: none; }
+  .cv-bubble.cv-pay:active { transform: none; }
 }
