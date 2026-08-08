@@ -817,19 +817,28 @@
   user-select: none;
   transition: transform 0.15s var(--ease);
 }
-/* 按压缩整张卡：这张卡本身就是一颗按钮（收款 / 看详情），
+
+/* 转账卡片单独颜色 */
+.cv-row.is-me .cv-bubble.cv-pay,
+.cv-row.is-ta .cv-bubble.cv-pay {
+  background: var(--c-surface);
+  color: var(--c-text);
+}
+
+/* 按压缩整张卡：这张卡本身就是一颗按钮（开详情），
  * 不像加号面板那样只缩里面的圆 —— 那里缩整颗会把下面的文字一起糊掉，这里没有那层文字 */
 .cv-bubble.cv-pay:active { transform: scale(0.97); }
 
-/* 已收款：上半整块压暗，状态那行留在原亮度 —— 「已收款」是这时候最该读到的一句 */
+/* 处理完（收下或退回）：上半整块压暗，状态那行留在原亮度 ——
+ * 「已收款 / 已退回」是这时候最该读到的一句 */
 .cv-pay-top {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 11px 13px 12px;
+  padding: 11px 13px;
   transition: opacity var(--dur) var(--ease);
 }
-.cv-pay.is-got .cv-pay-top { opacity: 0.45; }
+.cv-pay.is-done .cv-pay-top { opacity: 0.45; }
 
 .cv-pay-ring {
   position: relative;
@@ -846,27 +855,33 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: currentColor;
-  opacity: 0.14;
+  background: var(--c-desk);
+  opacity: 0.45;
 }
 .cv-pay-ring re-icon {
   position: relative;            /* 压在上面那层底色之上 */
   display: block;
 }
 
-/* 已收款翻成反色，成了一枚盖上去的印章，与详情弹窗里那个圆是同一个说法。
- * 底色推到 0.6 而不是推满：上半块这时候还压着 0.45，实底会比压暗的金额还抢眼，主次就反了。
- * 图标的颜色必须按我方 / 对方分开写 —— 气泡底色本来就是两个变量，
- * 而 ::before 仍旧吃 .cv-pay-ring 自己的 currentColor，两者不能混在一处 */
-.cv-pay.is-got .cv-pay-ring::before { opacity: 0.6; }
-.cv-row.is-me .cv-pay.is-got .cv-pay-ring re-icon { color: var(--cv-me-bg); }
-.cv-row.is-ta .cv-pay.is-got .cv-pay-ring re-icon { color: var(--cv-ta-bg); }
+/* 处理完翻成反色，成了一枚盖上去的印章，与详情弹窗里那个圆是同一个说法。
+ * 这时候底色必须换成 currentColor（卡自己的字色）而不是接着用 --c-desk ——
+ * --c-desk 与卡底本来就只差一档，再怎么调透明度都撑不出反色，图标会整枚陷进圆里看不见。
+ * 0.6 而不是推满：上半块这时候还压着 0.45，实底会比压暗的金额还抢眼，主次就反了。
+ * 图标翻成卡的底色 —— 卡有自己的底色，不跟我方 / 对方的气泡走 */
+.cv-pay.is-done .cv-pay-ring::before {
+  background: currentColor;
+  opacity: 0.6;
+}
+.cv-pay.is-done .cv-pay-ring re-icon { color: var(--c-surface-mid); }
 
-/* 两枚图标都在结构里、每次只露一枚，与 .cv-voice 的播放/暂停是同一个处理。
- * 后面两条必须同时写，只写「已收款时藏 transfer」会变成这时候一枚都不剩 */
-.cv-pay .cv-pay-ico-got { display: none; }
+/* 三枚图标都在结构里、每次只露一枚，与 .cv-voice 的播放/暂停是同一个处理。
+ * 每种状态都要成对写「藏掉别的、露出自己」，少一条就会两枚一起出来或一枚都不剩 */
+.cv-pay .cv-pay-ico-got,
+.cv-pay .cv-pay-ico-back { display: none; }
 .cv-pay.is-got .cv-pay-ico-wait { display: none; }
 .cv-pay.is-got .cv-pay-ico-got { display: block; }
+.cv-pay.is-back .cv-pay-ico-wait { display: none; }
+.cv-pay.is-back .cv-pay-ico-back { display: block; }
 
 .cv-pay-main {
   flex: 1;
@@ -915,20 +930,20 @@
   display: flex;
   align-items: baseline;
   gap: 8px;
-  padding: 9px 13px 10px;
+  padding: 7px 13px 8px;
   font-size: var(--label-size);
   line-height: 1.2;
 }
 
 /* 下半那条色带。铺满整块而不是只画一条线，上下就分开了，中间不必再有横杠。
- * 仍旧走 currentColor + 伪元素：我方 / 对方、白天 / 夜间四种组合自动跟着走 ——
+ * 仍旧走 currentColor + 伪元素：白天 / 夜间自动跟着走 ——
  * 浅底上它是压深一档，深底上它是提亮一档，两个方向都成立 */
 .cv-pay-state::before {
   content: '';
   position: absolute;
   inset: 0;
   background: currentColor;
-  opacity: 0.07;
+  opacity: 0.06;
 }
 
 /* 这两块必须定位：色带是绝对定位的伪元素，会盖在普通流的文字之上 */
@@ -936,14 +951,14 @@
   position: relative;
   flex: 1;
   min-width: 0;
-  opacity: 0.6;
+  opacity: 0.24;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* 对方发来的还没收：这一行是「点击收款」，它是这张卡上唯一能按出结果的一句，
- * 该比另外三种状态更亮 */
-.cv-row.is-ta .cv-pay:not(.is-got) .cv-pay-word { opacity: 0.85; }
+/* 对方发来的还没处理：这一行是「点击接收或退回」，它是这张卡上唯一能按出结果的一句，
+ * 该比另外几种状态更亮 */
+.cv-row.is-ta .cv-pay:not(.is-done) .cv-pay-word { opacity: 0.46; }
 
 /* 与弹窗标题下面那行 .api-modal-eyebrow 同一套：大写、拉开字距、最弱的一档。
  * letter-spacing 会在最后一个字母后面也加一份，右对齐要补等量负边距抵消 */
@@ -1044,7 +1059,9 @@
 }
 
 /* ===== 转账详情弹窗 ===== */
-/* 一张收据：圆 → 金额 → 留言 → 状态 → 时间，整列居中。
+/* 一张收据：标题条 → 圆 → 金额 → 留言 → 状态 → 时间，整列居中。
+ * 弹窗里不铺通栏色带、也不给留言套灰底槽 —— 卡上那条色带是为了把小卡片切成两块，
+ * 这张卡本来就宽、上下留白也够，只靠字号与深浅分层就够干净了。
  * 卡片是纵向 flex，每一块都要 flex: none —— 不写的话圆会被压成椭圆 */
 .cv-pv-ring {
   flex: none;
@@ -1054,19 +1071,29 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-top: 4px;
   border-radius: 50%;
   background: var(--c-surface-2);
   color: var(--c-accent-dark);   /* reicon 内部用 currentColor */
 }
-/* 已收款翻成深底浅字：这张卡上唯一的一处反色，用来一眼说明这笔已经结了 */
-.cv-pay-view.is-got .cv-pv-ring {
+/* 处理完翻成深底浅字：这张卡上唯一的一处反色，用来一眼说明这笔已经结了 */
+.cv-pay-view.is-done .cv-pv-ring {
   background: var(--c-text);
   color: var(--c-bg);
 }
-.cv-pay-view .cv-pv-ico-got { display: none; }
+/* 与卡上那三枚同一个处理，每种状态都要成对写 */
+.cv-pay-view .cv-pv-ico-got,
+.cv-pay-view .cv-pv-ico-back { display: none; }
 .cv-pay-view.is-got .cv-pv-ico-wait { display: none; }
 .cv-pay-view.is-got .cv-pv-ico-got { display: block; }
+.cv-pay-view.is-back .cv-pv-ico-wait { display: none; }
+.cv-pay-view.is-back .cv-pv-ico-back { display: block; }
+
+/* 两组按钮都写死在结构里，每次只露一组：待处理时是「退回 / 接收」，其余时候是「关闭」 */
+.cv-pay-view .cv-pv-row { display: none; }
+.cv-pay-view.is-act .cv-pv-row { display: flex; }
+.cv-pay-view.is-act .cv-pv-close { display: none; }
+/* 行自带的 margin-top 交给外面那层 .api-modal-foot 的 padding，与 .cv-voice-row 同一个处理 */
+.cv-pv-row { margin-top: 0; }
 
 .cv-pv-num {
   flex: none;
@@ -1091,57 +1118,33 @@
   color: var(--c-sub);
 }
 
-/* 留言宽度跟着字走，不铺满整卡 —— 铺满就成了另一个输入槽的样子 */
+/* 留言是这张收据上的一句话，直接写在卡上、不套底槽 —— 套了就成了另一个输入槽的样子 */
 .cv-pv-note {
   flex: none;
   align-self: center;
   max-width: 100%;
-  margin-top: 12px;
-  padding: 7px 14px;
-  border-radius: 14px;
-  background: var(--c-surface-2);
+  margin-top: 10px;
   text-align: center;
   font-size: var(--font-size-body);
   line-height: 1.4;
-  color: var(--c-text);
+  color: var(--c-sub);
   word-break: break-word;
   overflow-wrap: anywhere;
 }
 
-/* 状态与时间是这张收据的落款，收进一块通栏色带里 ——
- * 与转账卡下半那条是同一个说法：上下靠底色分开，中间不画线。
- * 负边距要与 .api-modal-card 的左右内边距（18px）对齐，色带才铺得到卡的两边；
- * 这一段落在卡的腰上，两侧都是直边，不必操心 28px 的圆角 */
-.cv-pv-foot {
-  position: relative;
-  flex: none;
-  margin: 18px -18px 0;
-  padding: 14px 18px 16px;
-}
-/* 底色画在伪元素上：直接给容器降透明度会把里面的字一起带淡。
- * 走 --c-text 而不是 currentColor —— 这里不像气泡那样有两套字色可借 */
-.cv-pv-foot::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: var(--c-text);
-  opacity: 0.05;
-}
-
-/* 这两块必须定位：色带是绝对定位的伪元素，会盖在普通流的文字之上 */
+/* 状态与时间是这张收据的落款，两行居中收在底下，中间不画线也不铺带 */
 .cv-pv-state {
-  position: relative;
   flex: none;
+  margin-top: 16px;
   text-align: center;
   font-size: var(--row-value-size);
   line-height: 1.3;
-  color: var(--c-sub);
+  color: var(--c-text);
 }
 
 .cv-pv-time {
-  position: relative;
   flex: none;
-  margin-top: 5px;
+  margin-top: 4px;
   text-align: center;
   font-size: var(--label-size);
   line-height: 1.3;

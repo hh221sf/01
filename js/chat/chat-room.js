@@ -62,18 +62,23 @@ var CV_PAY_INT = 8                         // 整数位上限，只用来裁输�
 var CV_PAY_CAP = '单笔上限 ' + CV_PAY_SIGN + '20,000.00'
 var CV_PAY_OVER = '已超出单笔上限'
 var CV_PAY_TAKEN = '已收款'
+var CV_PAY_BACKED = '已退回'
 var CV_PAY_TAKE_FAIL = '收款失败，浏览器不允许本地存储'
+var CV_PAY_BACK_FAIL = '退回失败，浏览器不允许本地存储'
 var CV_PAY_EYEBROW = 'TRANSFER'            // 卡上状态行右端那枚小标，与弹窗标题下面那行同一个词
 
-// 转账卡底部与详情弹窗里的状态文案。同一条转账在两处措辞不同：
+// 一笔转账的三种状态，存在 st 里。收下与退回都是终态，之后这条只能点开看
+var CV_PAY_ST = { wait: 1, got: 1, back: 1 }
+
+// 转账卡与详情弹窗里的状态文案。同一条转账在两处措辞不同：
 // 卡上要说「现在能做什么」，详情里要说「现在是什么状态」
 var CV_PAY_CARD = {
-  meWait: '待对方收款', meGot: '对方已收款',
-  taWait: '点击收款',   taGot: '已收款'
+  meWait: '待对方收款',     meGot: '对方已收款', meBack: '对方已退回',
+  taWait: '待收款', taGot: '已收款',     taBack: '已退回'
 }
 var CV_PAY_VIEW = {
-  meWait: '等待对方确认收款', meGot: '对方已收款',
-  taWait: '待收款',           taGot: '已收款'
+  meWait: '等待对方确认收款', meGot: '对方已收款', meBack: '对方已退回',
+  taWait: '待收款',           taGot: '已收款',     taBack: '你已退回'
 }
 
 // 底栏加号弹出的面板，一行四个、按数组顺序排。
@@ -83,7 +88,7 @@ var CV_MORE = [
   { name: '重回',     icon: 'refresh' },
   { name: '语音',     icon: 'mic', act: 'voice-open' },
   { name: '转账',     icon: 'transfer-h', act: 'pay-new' },
-  { name: '表情',     icon: 'face-plus' },
+  { name: '表情',     icon: 'file-smile' },
   { name: '照片',     icon: 'camera' },
   { name: '相册',     icon: 'gallery3' },
   { name: '语音通话', icon: 'phone' },
@@ -161,6 +166,7 @@ var _cvPayMemoEl = null
 var _cvPayHintEl = null
 var _cvPaySendEl = null
 var _cvPayViewEl = null
+var _cvPvMsgId = ''              // 详情弹窗正对着的那条转账
 var _cvPvNumEl = null
 var _cvPvNoteEl = null
 var _cvPvStateEl = null
@@ -188,6 +194,13 @@ function cvPayCents(v) {
   return n > 0 && n <= CV_PAY_MAX ? n : 0
 }
 
+// 存下来的转账状态。认不出的一律回到待收款；
+// 只有布尔 got 的旧数据也走这里折成三态，不必迁移存储
+function cvPaySt(src) {
+  if (CV_PAY_ST[src.st] === 1) return src.st
+  return src.got === true ? 'got' : 'wait'
+}
+
 // 存储是用户可以随手改的，读回来的一律不能信
 function cvNormalizeMsg(raw) {
   var src = raw && typeof raw === 'object' ? raw : {}
@@ -208,7 +221,7 @@ function cvNormalizeMsg(raw) {
   }
   if (kind === 'transfer') {
     m.amt = amt
-    m.got = src.got === true
+    m.st = cvPaySt(src)
   }
   return m
 }
@@ -290,7 +303,7 @@ function cvPush(id, me, text, kind, amt) {
   }
   if (row.kind === 'transfer') {
     row.amt = amt
-    row.got = false                          // 刚发出去的转账一定是待收款
+    row.st = 'wait'                          // 刚发出去的转账一定是待收款
   }
   all[id] = (before || []).concat([row])
 
@@ -350,7 +363,7 @@ function cvSeed(id) {
     }
     if (row.kind === 'transfer') {
       row.amt = s.amt
-      row.got = false
+      row.st = 'wait'
     }
     rows.push(row)
   }
@@ -617,27 +630,36 @@ function cvPayModalHtml() {
          '</div>'
 }
 
-// 点转账卡弹出的详情弹窗：一张收据，圆 → 金额 → 留言 → 落款（状态 + 时间）自上而下居中。
-// 这里不摆标题条 —— 圆和金额已经把「这是一笔转账」说完了，再压一行标题只会把卡撑高。
-// 内容每次打开由 cvOpenPayView() 现填，收下与否记在弹窗根上的 is-got
+// 点转账卡弹出的详情弹窗：标题条与其余居中弹窗同一套，卡里是一张收据 ——
+// 圆 → 金额 → 留言 → 状态 → 时间自上而下居中，不铺色带也不给留言套灰槽。
+// 内容每次打开由 cvOpenPayView() 现填，状态记在弹窗根上的 is-done / is-got / is-back；
+// 对方发来还没收的那条底下摆两颗键，靠根上的 is-act 换出来
 function cvPayViewHtml() {
   return '<div class="api-modal cv-pay-view" hidden>' +
            '<div class="api-modal-scrim" data-act="pv-close"></div>' +
            '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="转账详情">' +
-             // 两枚图标都在结构里，靠 is-got 换露哪一枚，与语音条的播放/暂停同一个处理
+             '<div class="api-modal-head">' +
+               '<h2 class="api-modal-title">转账详情</h2>' +
+               '<div class="api-modal-eyebrow">TRANSFER</div>' +
+             '</div>' +
+             // 三枚图标都在结构里，靠 is-got / is-back 换露哪一枚，与卡上那枚同一个处理
              '<div class="cv-pv-ring">' +
                '<re-icon class="cv-pv-ico-wait" icon="transfer-h" size="26"></re-icon>' +
                '<re-icon class="cv-pv-ico-got" icon="check" size="26"></re-icon>' +
+               '<re-icon class="cv-pv-ico-back" icon="undo-circle" size="26"></re-icon>' +
              '</div>' +
              '<div class="cv-pv-num"></div>' +
              '<div class="cv-pv-note" hidden></div>' +
-             // 状态与时间收进同一块通栏色带里，与转账卡下半那条是同一个说法
-             '<div class="cv-pv-foot">' +
-               '<div class="cv-pv-state"></div>' +
-               '<div class="cv-pv-time"></div>' +
-             '</div>' +
+             '<div class="cv-pv-state"></div>' +
+             '<div class="cv-pv-time"></div>' +
+             // 两组按钮都写死在结构里、每次只露一组：接收是主键、退回是次键 ——
+             // 退回同样是一步到位、不再追问，与「删除点了就删」是同一套规矩
              '<div class="api-modal-foot">' +
-               '<button class="api-btn" type="button" data-act="pv-close">关闭</button>' +
+               '<div class="api-btn-row cv-pv-row">' +
+                 '<button class="api-btn" type="button" data-act="pv-back">退回</button>' +
+                 '<button class="api-btn api-btn-primary" type="button" data-act="pv-take">接收</button>' +
+               '</div>' +
+               '<button class="api-btn cv-pv-close" type="button" data-act="pv-close">关闭</button>' +
              '</div>' +
            '</div>' +
          '</div>'
@@ -669,6 +691,8 @@ function cvBindEvents(el) {
       if (name === 'pay-close') { cvClosePay(); return }
       if (name === 'pay-send') { cvPaySend(); return }
       if (name === 'pay-open') { cvPayTap(act); return }
+      if (name === 'pv-take') { cvPayTake(); return }
+      if (name === 'pv-back') { cvPayBack(); return }
       if (name === 'pv-close') { cvClosePayView(); return }
       if (name === 'more-open') { cvOpenMore(); return }
       if (name === 'more-close') { cvCloseMore(); return }
@@ -983,8 +1007,15 @@ function cvPayClean(s) {
 }
 
 function cvPayState(m, words) {
-  if (m.me) return m.got ? words.meGot : words.meWait
-  return m.got ? words.taGot : words.taWait
+  var st = m.st === 'got' ? 'Got' : m.st === 'back' ? 'Back' : 'Wait'
+  return words[(m.me ? 'me' : 'ta') + st]
+}
+
+// 收下与退回都是终态，卡与详情共用这一份类名：is-done 管压暗，后一个只管露哪枚图标
+function cvPayCls(m) {
+  if (m.st === 'got') return ' is-done is-got'
+  if (m.st === 'back') return ' is-done is-back'
+  return ''
 }
 
 // 一张转账卡：上半是圆图标 + 金额 + 留言，下半隔一条齿孔线写状态。
@@ -992,12 +1023,13 @@ function cvPayState(m, words) {
 // 状态行两端对齐：左边是状态文案，右端压一枚 TRANSFER 小标 ——
 // 那半行本来是空的，全站的大写拉丁小标正好填上，也让这张卡一眼与文字气泡分开
 function cvPayHtml(m) {
-  return '<span class="cv-bubble cv-pay' + (m.got ? ' is-got' : '') + '" data-act="pay-open">' +
+  return '<span class="cv-bubble cv-pay' + cvPayCls(m) + '" data-act="pay-open">' +
            '<span class="cv-pay-top">' +
-             // 两枚图标都在结构里，靠 is-got 换露哪一枚，与语音条的播放/暂停同一个处理
+             // 三枚图标都在结构里，靠 is-got / is-back 换露哪一枚，与语音条的播放/暂停同一个处理
              '<span class="cv-pay-ring">' +
                '<re-icon class="cv-pay-ico-wait" icon="transfer-h" size="18"></re-icon>' +
                '<re-icon class="cv-pay-ico-got" icon="check" size="18"></re-icon>' +
+               '<re-icon class="cv-pay-ico-back" icon="undo-circle" size="18"></re-icon>' +
              '</span>' +
              '<span class="cv-pay-main">' +
                '<span class="cv-pay-num">' + cvPayNumHtml(m.amt) + '</span>' +
@@ -1011,9 +1043,10 @@ function cvPayHtml(m) {
          '</span>'
 }
 
-// 对方发来的还没收：点一下就是收下。其余情况（我发的、已经收过的）点开详情
+// 点哪张卡都是开详情：对方发来还没收的那张，详情底下摆的是「退回 / 接收」两颗键，
+// 其余情况只有一颗「关闭」。收钱这种事不该是列表上一次误触就落定的
 function cvPayTap(card) {
-  // 长按刚弹出菜单时抬手也会补一次 click，这一下不能顺手把钱收了
+  // 长按刚弹出菜单时抬手也会补一次 click，这一下不能顺手把详情开出来
   if (!_cvMenuModalEl.hidden) return
 
   var row = card.closest('.cv-row')
@@ -1021,26 +1054,49 @@ function cvPayTap(card) {
   var m = cvFind(row.getAttribute('data-id'))
   if (!m || m.kind !== 'transfer') return
 
-  if (!m.me && !m.got) { cvPayTake(m, card); return }
   cvOpenPayView(m)
 }
 
-// 只改这一条的状态并就地刷那张卡，不重画整份列表 ——
-// 收款不该顺手把别人展开着的语音文字与正在走的波形一起收掉
-function cvPayTake(m, card) {
-  m.got = true
+// 按 id 找列表上的那张转账卡。不拼 querySelector 的属性选择器 ——
+// id 是从存储里读回来的，里面带个引号就把选择器拼坏了
+function cvPayCard(id) {
+  var rows = _cvListEl.querySelectorAll('.cv-row')
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i].getAttribute('data-id') === id) return rows[i].querySelector('.cv-pay')
+  }
+  return null
+}
+
+// 接收与退回是同一条路，只差落进去的状态与那句提示。
+// 只改这一条并就地刷那张卡，不重画整份列表 ——
+// 重画会顺手把别人展开着的语音文字与正在走的波形一起收掉
+function cvPaySet(st, done, fail) {
+  var m = cvFind(_cvPvMsgId)
+  // 详情开着的这段时间里这条可能已经被删掉，或本来就不该由这一侧处理
+  if (!m || m.kind !== 'transfer' || m.me || m.st !== 'wait') { cvClosePayView(); return }
+
+  m.st = st
   if (!cvSave()) {
-    m.got = false                            // 落盘失败就没收到，内存必须还原
-    showToast(CV_PAY_TAKE_FAIL)
+    m.st = 'wait'                            // 落盘失败就是没处理，内存必须还原
+    showToast(fail)
     return
   }
 
-  card.classList.add('is-got')
-  // 只换状态那句，不能写整个 .cv-pay-state —— 它里面还有右端那枚 TRANSFER 小标
-  var word = card.querySelector('.cv-pay-word')
-  if (word) word.textContent = cvPayState(m, CV_PAY_CARD)
-  showToast(CV_PAY_TAKEN)
+  var card = cvPayCard(m.id)
+  if (card) {
+    // 类名整块重写：三种状态互斥，一个一个 add / remove 少写一条就会两枚图标一起露出来
+    card.className = 'cv-bubble cv-pay' + cvPayCls(m)
+    // 只换状态那句，不能写整个 .cv-pay-state —— 它里面还有右端那枚 TRANSFER 小标
+    var word = card.querySelector('.cv-pay-word')
+    if (word) word.textContent = cvPayState(m, CV_PAY_CARD)
+  }
+
+  cvClosePayView()
+  showToast(done)
 }
+
+function cvPayTake() { cvPaySet('got', CV_PAY_TAKEN, CV_PAY_TAKE_FAIL) }
+function cvPayBack() { cvPaySet('back', CV_PAY_BACKED, CV_PAY_BACK_FAIL) }
 
 // ===== 写转账弹窗 =====
 function cvOpenPay() {
@@ -1097,8 +1153,12 @@ function cvPaySend() {
 
 // ===== 转账详情弹窗 =====
 function cvOpenPayView(m) {
-  if (m.got) _cvPayViewEl.classList.add('is-got')
-  else _cvPayViewEl.classList.remove('is-got')
+  _cvPvMsgId = m.id
+
+  // 类名整块重写：三种状态互斥，一个一个 add / remove 少写一条就会两枚图标一起露出来。
+  // is-act 只认「对方发来的、还没处理」，我方发出的那条这里没有任何键可按
+  _cvPayViewEl.className = 'api-modal cv-pay-view' + cvPayCls(m) +
+                           (!m.me && m.st === 'wait' ? ' is-act' : '')
 
   _cvPvNumEl.innerHTML = cvPayNumHtml(m.amt)   // 拼的全是自己算出来的数字，没有外来串
   _cvPvNoteEl.textContent = m.text
@@ -1110,6 +1170,7 @@ function cvOpenPayView(m) {
 }
 
 function cvClosePayView() {
+  _cvPvMsgId = ''
   ctHideModal(_cvPayViewEl)
 }
 

@@ -11,6 +11,7 @@
   /* ===== 颜色 ===== */
   --c-bg: #ffffff;          /* 纯白，用于卡片/页面底 */
   --c-surface: #f6f6f6;     /* 主背景灰，桌面壁纸基色 */
+  --c-surface-mid: #f4f4f4; /* 稍暗灰色 */
   --c-surface-2: #ededed;   /* 次级灰，渐变暗端 */
   --c-surface-3: #e4e4e4;   /* 按压态灰 */
   --c-desk: #d9d9d9;        /* 预留颜色 */
@@ -96,6 +97,7 @@
 :root[data-theme="dark"] {
   --c-bg: #3d3d3d;
   --c-surface: #101010;
+  --c-surface-mid: #232323;
   --c-surface-2: #1c1c1c;
   --c-surface-3: #2a2a2a;
   --c-desk: #2a2a2a;
