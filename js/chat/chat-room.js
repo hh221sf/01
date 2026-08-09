@@ -70,6 +70,41 @@ var CV_PAY_EYEBROW = 'TRANSFER'            // 卡上状态行右端那枚小标�
 // 一笔转账的三种状态，存在 st 里。收下与退回都是终态，之后这条只能点开看
 var CV_PAY_ST = { wait: 1, got: 1, back: 1 }
 
+// 位置。地点存在 text 里、详细地址存在 addr 里，两者都是手打的字 ——
+// 本站不取真实定位、也不做逆地理编码，卡上那张地图是画出来的，与坐标无关
+var CV_LOC_SUM = '[位置]'                  // 会话行摘要里位置消息的前缀，后面跟地点
+var CV_LOC_EYEBROW = 'LOCATION'
+var CV_LOC_NAME_MAX = 24
+var CV_LOC_ADDR_MAX = 48
+
+// 链接。地址存在 url 里、站名存在 text 里、正文存在 desc 里，三样都是手打的字 ——
+// 本站不发请求、不抓标题也不截图，卡上那扇浏览器窗是画出来的，与真的网页无关
+var CV_LINK_SUM = '[链接]'                 // 会话行摘要里链接消息的前缀，后面跟站名
+var CV_LINK_EYEBROW = 'LINK'
+var CV_LINK_NAME_MAX = 24
+var CV_LINK_URL_MAX = 200
+var CV_LINK_TEXT_MAX = 500
+var CV_LINK_REAL = '真实链接还没接入'       // 选择弹窗里「真实链接」那一项点了只说这一句
+
+// 撤回。撤回**不删内容**：原文连同 kind 与各自那几个字段照旧留在存储里，
+// 只多挂一个 rc 标记与撤回时刻，列表上折成一行提示，点提示再把原文摊开看。
+// 真实 IM 那种「撤回即销毁」在这里没有意义 —— 本站只有自己一个人，
+// 撤回是「把这条从对话里收起来」，不是「让内容消失」
+var CV_RC_ME = '你撤回了一条消息'
+var CV_RC_TA = '撤回了一条消息'            // 前面接对方昵称
+var CV_RC_HINT = '查看'
+var CV_RC_SUM = '[消息已撤回]'             // 会话行摘要与引用预览共用这一句
+var CV_RC_DONE = '已撤回'
+var CV_RC_FAIL = '撤回失败，浏览器不允许本地存储'
+var CV_RC_EYEBROW = 'RECALLED'
+var CV_RC_SENT = '发送于 '
+var CV_RC_AT = '撤回于 '
+
+// 详情弹窗顶上那枚小标：撤回之后列表上看不出这原本是条什么，先说清是哪一种
+var CV_RC_KIND = {
+  text: '文字消息', voice: '语音消息', transfer: '转账', location: '位置', link: '链接'
+}
+
 // 转账卡与详情弹窗里的状态文案。同一条转账在两处措辞不同：
 // 卡上要说「现在能做什么」，详情里要说「现在是什么状态」
 var CV_PAY_CARD = {
@@ -82,7 +117,7 @@ var CV_PAY_VIEW = {
 }
 
 // 底栏加号弹出的面板，一行四个、按数组顺序排。
-// 带 act 的「语音」「转账」是真的，其余仍是壳、点了只弹一句提示，
+// 带 act 的「语音」「转账」「位置」「链接」是真的，其余仍是壳、点了只弹一句提示，
 // 之后接真功能时给各项补上 act 即可，排布不用动
 var CV_MORE = [
   { name: '重回',     icon: 'refresh' },
@@ -93,24 +128,33 @@ var CV_MORE = [
   { name: '相册',     icon: 'gallery3' },
   { name: '语音通话', icon: 'phone' },
   { name: '视频通话', icon: 'video' },
-  { name: '位置',     icon: 'map-point' },
-  { name: '链接',     icon: 'link' },
+  { name: '位置',     icon: 'map-point', act: 'loc-new' },
+  { name: '链接',     icon: 'link', act: 'link-new' },
   { name: '约会邀请',  icon: 'envelope-open' },
   { name: '剧场',     icon: 'mask-happy' }
 ]
 
 // 长按气泡弹出的操作菜单，一行四个、按数组顺序排。
-// 带 act 的三项是真的：复制写剪贴板、删除立刻删、多选进多选态；
-// 没有 act 的四项还是壳，点了什么都不做，接真功能时补上 act 即可，排布不用动
+// 带 act 的五项是真的：复制写剪贴板、撤回把这条折起来、引用把这条压进底栏、
+// 删除立刻删、多选进多选态；没有 act 的两项还是壳，点了什么都不做，
+// 接真功能时补上 act 即可，排布不用动
 var CV_MENU = [
   { name: '复制', icon: 'copy', act: 'msg-copy' },
-  { name: '撤回', icon: 'restart' },
-  { name: '引用', icon: 'square-top-up' },
+  { name: '撤回', icon: 'restart', act: 'msg-recall' },
+  { name: '引用', icon: 'square-top-up', act: 'msg-quote' },
   { name: '收藏', icon: 'star' },
   { name: '编辑', icon: 'pen' },
   { name: '删除', icon: 'trash6', act: 'msg-delete' },
   { name: '多选', icon: 'check-square', act: 'msg-pick' }
 ]
+
+// 引用。被引的那条只存一份快照（谁发的 + 一句预览），不回头去查原消息 ——
+// 原消息随时会被删掉，跟着一起消失的引用等于把上下文也删了。
+// id 仍然留着，只用来点一下跳回去；跳不到就说一句，不影响这条引用本身
+var CV_Q_MAX = 60                          // 预览截断长度，超出接省略号
+var CV_Q_ME = '我'
+var CV_Q_GONE = '原消息已被删除'
+var CV_Q_HIT_MS = 1200                     // 跳过去之后高亮多久，与 css 的 cv-hit 同值
 
 var CV_PRESS_MS = 500            // 与 home-drag.js 的 LONG_PRESS_MS 同值
 var CV_PRESS_CANCEL_PX2 = 100    // 10px：超过就判定为滚动，取消长按
@@ -131,6 +175,8 @@ var _cvAll = null                // 全部会话，null 表示还没从存储里
 var _cvSeq = 0
 var _cvId = ''                   // 当前会话的好友 id
 
+var _cvQuote = null              // 正在引用的那条的快照：{ id, me, text }，发出去就清空
+
 var _cvPress = null              // 长按记账：{ pointerId, x, y, bubble, timer }
 var _cvPicking = false           // 多选态
 var _cvPicked = {}               // 多选态里勾上的消息 id，{ id: true }
@@ -145,6 +191,9 @@ var _cvAvatarEl = null
 var _cvInputEl = null
 var _cvSendEl = null
 var _cvBarEl = null
+var _cvQBarEl = null             // 底栏上沿那条引用条，没在引用时 hidden
+var _cvQBarNameEl = null
+var _cvQBarSumEl = null
 var _cvMoreModalEl = null
 var _cvMenuModalEl = null
 var _cvMenuEl = null
@@ -171,9 +220,35 @@ var _cvPvNumEl = null
 var _cvPvNoteEl = null
 var _cvPvStateEl = null
 var _cvPvTimeEl = null
+var _cvLocModalEl = null
+var _cvLocNameEl = null
+var _cvLocAddrEl = null
+var _cvLocSendEl = null
+var _cvLocViewEl = null
+var _cvLvNameEl = null
+var _cvLvAddrEl = null
+var _cvLvTimeEl = null
+var _cvLinkPickEl = null         // 选虚拟 / 真实的那张弹窗
+var _cvLinkModalEl = null
+var _cvLinkNameEl = null
+var _cvLinkUrlEl = null
+var _cvLinkTextEl = null
+var _cvLinkSendEl = null
+var _cvLinkViewEl = null
+var _cvRcViewEl = null           // 撤回详情弹窗
+var _cvRcKindEl = null
+var _cvRcBodyEl = null
+var _cvRcTimeEl = null
+var _cvLkWinEl = null           // 详情弹窗里那扇浏览器窗，每次打开重画
+var _cvLkUrlEl = null
+var _cvLkTextEl = null
+var _cvLkTimeEl = null
 
 var _cvPlayEl = null             // 正在「播放」的那条语音气泡，同时只允许一条
 var _cvPlayTimer = 0
+
+var _cvHitEl = null              // 跳过去之后正亮着的那一行，同时只允许一条
+var _cvHitTimer = 0
 
 var _cvSr = null                 // SpeechRecognition 实例，第一次用到才建
 var _cvSrOn = false
@@ -182,9 +257,9 @@ var _cvSrFinal = ''              // 本次开录累计的最终结果
 var _cvSrErr = false             // 已经因为出错弹过提示，onend 不再重复弹
 
 // ===== 数据归一化 =====
-// 只认这两个特例，其余（含没有这个字段的旧数据）一律当文字
+// 只认这四个特例，其余（含没有这个字段的旧数据）一律当文字
 function cvKind(k) {
-  return k === 'voice' || k === 'transfer' ? k : 'text'
+  return k === 'voice' || k === 'transfer' || k === 'location' || k === 'link' ? k : 'text'
 }
 
 // 存下来的金额换成合法的「分」。非法一律 0，调用方拿它当「这条转账不成立」
@@ -201,6 +276,16 @@ function cvPaySt(src) {
   return src.got === true ? 'got' : 'wait'
 }
 
+// 存下来的引用快照。id 与预览缺哪一件都拼不出那一块，整份丢掉当没引用过 ——
+// 丢的只是一块引用，这条消息本身照常显示
+function cvNormalizeQuote(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  var id = typeof raw.id === 'string' ? raw.id : ''
+  var text = typeof raw.text === 'string' ? raw.text : ''
+  if (!id || !text) return null
+  return { id: id, me: raw.me === true, text: text.slice(0, CV_Q_MAX) }
+}
+
 // 存储是用户可以随手改的，读回来的一律不能信
 function cvNormalizeMsg(raw) {
   var src = raw && typeof raw === 'object' ? raw : {}
@@ -210,6 +295,10 @@ function cvNormalizeMsg(raw) {
   // （转账的 text 是选填的留言，空着照样是一张完整的卡）
   var amt = kind === 'transfer' ? cvPayCents(src.amt) : 0
   if (kind === 'transfer' ? !amt : !text) return null
+
+  // 链接还要多认一件地址：站名与地址缺了哪一个，这张卡都画不出来
+  var url = kind === 'link' && typeof src.url === 'string' ? src.url.trim() : ''
+  if (kind === 'link' && !url) return null
 
   _cvSeq++
   var m = {
@@ -223,6 +312,22 @@ function cvNormalizeMsg(raw) {
     m.amt = amt
     m.st = cvPaySt(src)
   }
+  // 详细地址是选填的，缺了照样是一张完整的卡，所以不参与上面那道丢弃判定
+  if (kind === 'location') m.addr = typeof src.addr === 'string' ? src.addr : ''
+  // 正文同样是选填的，理由与上面那条一样
+  if (kind === 'link') {
+    m.url = url
+    m.desc = typeof src.desc === 'string' ? src.desc : ''
+  }
+  // 撤回同样是五种消息都可能有的，所以这一件也不跟着 kind 走。
+  // 认不出撤回时刻就退回发送时刻 —— 缺它只影响详情里那一行小字，不该把整条消息丢掉
+  if (src.rc === true) {
+    m.rc = true
+    m.rcAt = typeof src.rcAt === 'number' && isFinite(src.rcAt) ? src.rcAt : m.at
+  }
+  // 四种消息都可能是回复出来的，所以这一件不跟着 kind 走
+  var q = cvNormalizeQuote(src.q)
+  if (q) m.q = q
   return m
 }
 
@@ -268,8 +373,13 @@ function cvLast(id) {
 // 把模拟出来的文字摊在列表上会露馅。
 // 转账反过来要带上金额：那是它最该在列表里被一眼看到的东西，也没什么好藏的
 function cvSummary(m) {
+  // 撤回压在最前面：列表行与引用块都不该再摊出被收起来的那句话，
+  // 想看原文只有点开那条提示这一条路
+  if (m.rc) return CV_RC_SUM
   if (m.kind === 'voice') return CV_VOICE_SUM
   if (m.kind === 'transfer') return CV_PAY_SUM + ' ' + CV_PAY_SIGN + cvPayText(m.amt)
+  if (m.kind === 'location') return CV_LOC_SUM + ' ' + m.text
+  if (m.kind === 'link') return CV_LINK_SUM + ' ' + m.text
   return m.text
 }
 
@@ -287,11 +397,13 @@ function cvClearAll() {
 }
 
 // 落盘失败保持内存干净并弹提示，绝不假装发送成功。
-// amt 只有 kind 为 transfer 时才用得上，单位是分
-function cvPush(id, me, text, kind, amt) {
+// ex 是各类消息自己那几个字段：转账要 amt「分」，位置要 addr，链接要 url 与 desc。
+// 走对象不走位置参数 —— 只用得上其中一件的调用方不必再拿 0 去占前面的空位
+function cvPush(id, me, text, kind, ex) {
   var all = cvAll()
   var had = Object.prototype.hasOwnProperty.call(all, id)
   var before = had ? all[id] : null
+  var more = ex || {}
 
   _cvSeq++
   var row = {
@@ -302,12 +414,23 @@ function cvPush(id, me, text, kind, amt) {
     at: Date.now()
   }
   if (row.kind === 'transfer') {
-    row.amt = amt
+    row.amt = more.amt
     row.st = 'wait'                          // 刚发出去的转账一定是待收款
   }
+  if (row.kind === 'location') row.addr = more.addr || ''
+  if (row.kind === 'link') {
+    row.url = more.url
+    row.desc = more.desc || ''
+  }
+  // 引用在这一处统一挂上：底栏挂着引用条时发出去的**任何一种**消息都是回复，
+  // 五个发送口不必各自记得带上它
+  if (_cvQuote) row.q = _cvQuote
   all[id] = (before || []).concat([row])
 
-  if (cvSave()) return true
+  if (cvSave()) {
+    cvSetQuote(null)                         // 落进去了才算引用完，失败时那条引用还得留着
+    return true
+  }
 
   if (had) all[id] = before
   else delete all[id]
@@ -442,6 +565,19 @@ function buildChatRoomPage() {
       '<div class="cv-empty" hidden></div>' +
     '</div>' +
 
+    // 引用条贴在底栏上沿，与底栏是一体的两条：正在引用谁、引的是哪一句，右端一颗撤销键。
+    // 它与输入栏同进同出，多选态里跟着一起藏
+    '<div class="cv-qbar" hidden>' +
+      '<re-icon icon="square-top-up" size="15"></re-icon>' +
+      '<span class="cv-qbar-line">' +
+        '<span class="cv-qbar-name"></span>' +
+        '<span class="cv-qbar-sum"></span>' +
+      '</span>' +
+      '<button class="cv-qbar-x" type="button" data-act="quote-drop" aria-label="取消引用">' +
+        '<re-icon icon="close-circle" size="18"></re-icon>' +
+      '</button>' +
+    '</div>' +
+
     '<div class="cv-bar">' +
       '<button class="cv-tool" type="button" data-act="more-open" aria-label="更多操作">' +
         '<re-icon icon="plus" size="22"></re-icon>' +
@@ -478,7 +614,13 @@ function buildChatRoomPage() {
     cvMenuModalHtml() +
     cvVoiceModalHtml() +
     cvPayModalHtml() +
-    cvPayViewHtml()
+    cvPayViewHtml() +
+    cvLocModalHtml() +
+    cvLocViewHtml() +
+    cvLinkPickHtml() +
+    cvLinkModalHtml() +
+    cvLinkDetailHtml() +
+    cvRcViewHtml()
 
   app.appendChild(el)
 
@@ -492,6 +634,9 @@ function buildChatRoomPage() {
   _cvInputEl = el.querySelector('.cv-input')
   _cvSendEl = el.querySelector('.cv-send')
   _cvBarEl = el.querySelector('.cv-bar')
+  _cvQBarEl = el.querySelector('.cv-qbar')
+  _cvQBarNameEl = el.querySelector('.cv-qbar-name')
+  _cvQBarSumEl = el.querySelector('.cv-qbar-sum')
   _cvMoreModalEl = el.querySelector('.cv-more-modal')
   _cvMenuModalEl = el.querySelector('.cv-menu-modal')
   _cvMenuEl = el.querySelector('.cv-menu')
@@ -515,6 +660,29 @@ function buildChatRoomPage() {
   _cvPvNoteEl = el.querySelector('.cv-pv-note')
   _cvPvStateEl = el.querySelector('.cv-pv-state')
   _cvPvTimeEl = el.querySelector('.cv-pv-time')
+  _cvLocModalEl = el.querySelector('.cv-loc-modal')
+  _cvLocNameEl = el.querySelector('.cv-loc-name-input')
+  _cvLocAddrEl = el.querySelector('.cv-loc-addr-input')
+  _cvLocSendEl = el.querySelector('.cv-loc-send')
+  _cvLocViewEl = el.querySelector('.cv-loc-view')
+  _cvLvNameEl = el.querySelector('.cv-lv-name')
+  _cvLvAddrEl = el.querySelector('.cv-lv-addr')
+  _cvLvTimeEl = el.querySelector('.cv-lv-time')
+  _cvLinkPickEl = el.querySelector('.cv-link-pick')
+  _cvLinkModalEl = el.querySelector('.cv-link-modal')
+  _cvLinkNameEl = el.querySelector('.cv-link-name-input')
+  _cvLinkUrlEl = el.querySelector('.cv-link-url-input')
+  _cvLinkTextEl = el.querySelector('.cv-link-text-input')
+  _cvLinkSendEl = el.querySelector('.cv-link-send')
+  _cvLinkViewEl = el.querySelector('.cv-link-view')
+  _cvLkWinEl = el.querySelector('.cv-lk-win')
+  _cvLkUrlEl = el.querySelector('.cv-lk-url')
+  _cvLkTextEl = el.querySelector('.cv-lk-text')
+  _cvLkTimeEl = el.querySelector('.cv-lk-time')
+  _cvRcViewEl = el.querySelector('.cv-rc-view')
+  _cvRcKindEl = el.querySelector('.cv-rc-kind')
+  _cvRcBodyEl = el.querySelector('.cv-rc-body')
+  _cvRcTimeEl = el.querySelector('.cv-rc-time')
 
   _cvEmptyEl.textContent = CV_EMPTY
 
@@ -665,6 +833,210 @@ function cvPayViewHtml() {
          '</div>'
 }
 
+// 卡与详情弹窗共用的那张假地图的内容：路网、街区、中间一枚钉。
+// 本站没有地图数据，这几笔与地点、坐标都无关，纯粹是让这张卡一眼像个地方
+function cvLocMapHtml() {
+  return '<i class="cv-loc-road cv-loc-road-a"></i>' +
+         '<i class="cv-loc-road cv-loc-road-b"></i>' +
+         '<i class="cv-loc-road cv-loc-road-c"></i>' +
+         '<i class="cv-loc-park"></i>' +
+         '<span class="cv-loc-pin"><re-icon icon="map-point" size="15"></re-icon></span>'
+}
+
+// 加号面板里「位置」弹出的写位置弹窗：居中卡片，骨架与写转账那张同一套。
+// 地点与详细地址各收在一条灰底槽里，每条槽头上顶一行英文小标题分开。
+// 「获取定位」本期是壳（data-act="todo"）：真定位与逆地理编码都还没接，
+// 接的时候把这颗的 act 换掉即可，卡里其余不用动
+function cvLocModalHtml() {
+  return '<div class="api-modal cv-loc-modal" hidden>' +
+           '<div class="api-modal-scrim" data-act="loc-close"></div>' +
+           '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="发送位置">' +
+             '<div class="api-modal-head">' +
+               '<h2 class="api-modal-title">发送位置</h2>' +
+               '<div class="api-modal-eyebrow">' + CV_LOC_EYEBROW + '</div>' +
+             '</div>' +
+             '<div class="cv-loc-label">PLACE</div>' +
+             '<div class="cv-loc-name-field">' +
+               '<input class="cv-loc-name-input" type="text" maxlength="' + CV_LOC_NAME_MAX + '"' +
+                     ' aria-label="地点" placeholder="地点名称" autocomplete="off"' +
+                     ' autocorrect="off" spellcheck="false">' +
+             '</div>' +
+             '<div class="cv-loc-label">ADDRESS</div>' +
+             '<div class="cv-loc-addr-field">' +
+               '<input class="cv-loc-addr-input" type="text" maxlength="' + CV_LOC_ADDR_MAX + '"' +
+                     ' aria-label="详细地址" placeholder="详细地址「选填」" autocomplete="off"' +
+                     ' autocorrect="off" spellcheck="false">' +
+             '</div>' +
+             '<button class="cv-loc-here" type="button" data-act="todo">' +
+               '<re-icon icon="pin-wave" size="17"></re-icon>' +
+               '<span>获取定位</span>' +
+             '</button>' +
+             '<div class="api-modal-foot">' +
+               '<div class="api-btn-row cv-loc-row">' +
+                 '<button class="api-btn" type="button" data-act="loc-close">取消</button>' +
+                 '<button class="api-btn api-btn-primary cv-loc-send is-idle" type="button" data-act="loc-send">发送</button>' +
+               '</div>' +
+             '</div>' +
+           '</div>' +
+         '</div>'
+}
+
+// 点位置卡弹出的详情弹窗：标题条与其余居中弹窗同一套，卡里是放大一档的同一张地图，
+// 底下地点 → 详细地址 → 时间整列居中。没有可按出结果的动作，所以只有一颗「关闭」
+function cvLocViewHtml() {
+  return '<div class="api-modal cv-loc-view" hidden>' +
+           '<div class="api-modal-scrim" data-act="lv-close"></div>' +
+           '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="位置详情">' +
+             '<div class="api-modal-head">' +
+               '<h2 class="api-modal-title">位置详情</h2>' +
+               '<div class="api-modal-eyebrow">' + CV_LOC_EYEBROW + '</div>' +
+             '</div>' +
+             '<div class="cv-lv-map">' + cvLocMapHtml() + '</div>' +
+             '<div class="cv-lv-name"></div>' +
+             '<div class="cv-lv-addr" hidden></div>' +
+             '<div class="cv-lv-time"></div>' +
+             '<div class="api-modal-foot">' +
+               '<button class="api-btn" type="button" data-act="lv-close">关闭</button>' +
+             '</div>' +
+           '</div>' +
+         '</div>'
+}
+
+// 详情弹窗里那扇画出来的浏览器窗：三颗窗控点、地址栏，窗身里一行标题。
+// 本站不发请求也不抓网页，这扇窗与真实网页无关，纯粹是让这块一眼像个网页。
+// 地址栏里写主机名 —— 真的浏览器也是这么显示的，整条路径塞进去只会被截成一串乱码，
+// 完整地址在窗底下那行小字里给全。窗身里只有标题，正文在更下面自己那一块里
+function cvLinkWinHtml(m) {
+  return '<span class="cv-link-chrome">' +
+           '<i class="cv-link-dot"></i><i class="cv-link-dot"></i><i class="cv-link-dot"></i>' +
+           '<span class="cv-link-bar">' +
+             '<re-icon icon="lock" size="11"></re-icon>' +
+             '<span class="cv-link-addr">' + escapeHtml(cvLinkHost(m.url)) + '</span>' +
+           '</span>' +
+         '</span>' +
+         '<span class="cv-link-page">' +
+           '<span class="cv-link-heading">' + escapeHtml(m.text) + '</span>' +
+         '</span>'
+}
+
+// 加号面板里「链接」弹出的选类型弹窗：两行选项，各是「图标 + 两行字 + 箭头」。
+// 真实链接本期没有任何东西可接 —— 那一行压暗、点了只说一句，
+// 不做成能点进去再说「开发中」的空壳
+function cvLinkPickHtml() {
+  return '<div class="api-modal cv-link-pick" hidden>' +
+           '<div class="api-modal-scrim" data-act="lp-close"></div>' +
+           '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="发送链接">' +
+             '<div class="api-modal-head">' +
+               '<h2 class="api-modal-title">发送链接</h2>' +
+               '<div class="api-modal-eyebrow">' + CV_LINK_EYEBROW + '</div>' +
+             '</div>' +
+             '<button class="cv-lp-item" type="button" data-act="link-fake">' +
+               '<span class="cv-lp-ico"><re-icon icon="link-broken2" size="20"></re-icon></span>' +
+               '<span class="cv-lp-text">' +
+                 '<span class="cv-lp-name">虚拟链接</span>' +
+                 '<span class="cv-lp-sub">虚拟网站地址、内容</span>' +
+               '</span>' +
+               '<re-icon class="cv-lp-arrow" icon="angle-right" size="16"></re-icon>' +
+             '</button>' +
+             '<button class="cv-lp-item is-off" type="button" data-act="link-real">' +
+               '<span class="cv-lp-ico"><re-icon icon="link5" size="20"></re-icon></span>' +
+               '<span class="cv-lp-text">' +
+                 '<span class="cv-lp-name">真实链接</span>' +
+                 '<span class="cv-lp-sub">支持部分真实网站读取</span>' +
+               '</span>' +
+               '<re-icon class="cv-lp-arrow" icon="angle-right" size="16"></re-icon>' +
+             '</button>' +
+             '<div class="api-modal-foot">' +
+               '<button class="api-btn" type="button" data-act="lp-close">取消</button>' +
+             '</div>' +
+           '</div>' +
+         '</div>'
+}
+
+// 选了「虚拟链接」之后的写链接弹窗：居中卡片，骨架与写位置那张同一套。
+// 站名、地址、正文各收在一条灰底槽里 —— 与那张的地点 / 详细地址是同一个分法
+function cvLinkModalHtml() {
+  return '<div class="api-modal cv-link-modal" hidden>' +
+           '<div class="api-modal-scrim" data-act="link-close"></div>' +
+           '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="虚拟链接">' +
+             '<div class="api-modal-head">' +
+               '<h2 class="api-modal-title">虚拟链接</h2>' +
+               '<div class="api-modal-eyebrow">' + CV_LINK_EYEBROW + '</div>' +
+             '</div>' +
+             '<div class="cv-link-name-field">' +
+               '<re-icon icon="browser-terminal" size="16"></re-icon>' +
+               '<input class="cv-link-name-input" type="text" maxlength="' + CV_LINK_NAME_MAX + '"' +
+                     ' aria-label="网站名称" placeholder="网站名称" autocomplete="off"' +
+                     ' autocorrect="off" autocapitalize="off" spellcheck="false">' +
+             '</div>' +
+             // type 只能是 text：url 会让浏览器自己弹「请输入网址」，虚拟链接根本不打算合法
+             '<div class="cv-link-url-field">' +
+               '<re-icon icon="link" size="16"></re-icon>' +
+               '<input class="cv-link-url-input" type="text" inputmode="url"' +
+                     ' maxlength="' + CV_LINK_URL_MAX + '" aria-label="链接地址"' +
+                     ' placeholder="链接地址" autocomplete="off" autocorrect="off"' +
+                     ' autocapitalize="off" spellcheck="false">' +
+             '</div>' +
+             '<div class="cv-link-text-field">' +
+               '<textarea class="cv-link-text-input" rows="3" maxlength="' + CV_LINK_TEXT_MAX + '"' +
+                        ' aria-label="具体内容" placeholder="具体内容「选填」"' +
+                        ' autocomplete="off" autocorrect="off" spellcheck="false"></textarea>' +
+             '</div>' +
+             '<div class="api-modal-foot">' +
+               '<div class="api-btn-row cv-link-row">' +
+                 '<button class="api-btn" type="button" data-act="link-close">取消</button>' +
+                 '<button class="api-btn api-btn-primary cv-link-send is-idle" type="button" data-act="link-send">发送</button>' +
+               '</div>' +
+             '</div>' +
+           '</div>' +
+         '</div>'
+}
+
+// 点链接卡弹出的详情弹窗：标题条与其余居中弹窗同一套，卡里是一扇画出来的浏览器窗 ——
+// 窗顶的地址栏写主机名，窗身里是网站名称当标题。
+// 底下一行小字把站名与整条地址一起给全，再往下才是正文 → 时间。
+// 站名不再单独占一行大字：它已经在窗身里当标题了，同一个名字摆两遍只是多一行
+function cvLinkDetailHtml() {
+  return '<div class="api-modal cv-link-view" hidden>' +
+           '<div class="api-modal-scrim" data-act="lv2-close"></div>' +
+           '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="链接详情">' +
+             '<div class="api-modal-head">' +
+               '<h2 class="api-modal-title">链接详情</h2>' +
+               '<div class="api-modal-eyebrow">' + CV_LINK_EYEBROW + '</div>' +
+             '</div>' +
+             '<div class="cv-lk-win"></div>' +
+             '<div class="cv-lk-url"></div>' +
+             '<div class="cv-lk-text scroll-area" hidden></div>' +
+             '<div class="cv-lk-time"></div>' +
+             '<div class="api-modal-foot">' +
+               '<button class="api-btn" type="button" data-act="lv2-close">关闭</button>' +
+             '</div>' +
+           '</div>' +
+         '</div>'
+}
+
+// 点列表上那行撤回提示弹出的详情弹窗：标题条与其余居中弹窗同一套，
+// 卡里从上到下是「这原本是哪一种消息」的小标、原文本身、发送与撤回两个时刻。
+// 内容每次打开由 cvOpenRcView() 现填 —— 五种消息摊出来的条目各不相同，写不死在结构里。
+// 没有可按出结果的动作，所以只有一颗「关闭」：撤回是终态，本站不做「恢复」
+function cvRcViewHtml() {
+  return '<div class="api-modal cv-rc-view" hidden>' +
+           '<div class="api-modal-scrim" data-act="rc-close"></div>' +
+           '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="已撤回的消息">' +
+             '<div class="api-modal-head">' +
+               '<h2 class="api-modal-title">已撤回的消息</h2>' +
+               '<div class="api-modal-eyebrow">' + CV_RC_EYEBROW + '</div>' +
+             '</div>' +
+             '<div class="cv-rc-kind"></div>' +
+             '<div class="cv-rc-body scroll-area"></div>' +
+             '<div class="cv-rc-time"></div>' +
+             '<div class="api-modal-foot">' +
+               '<button class="api-btn" type="button" data-act="rc-close">关闭</button>' +
+             '</div>' +
+           '</div>' +
+         '</div>'
+}
+
 // ===== 事件 =====
 function cvBindEvents(el) {
   var back = el.querySelector('.cv-back')
@@ -694,10 +1066,29 @@ function cvBindEvents(el) {
       if (name === 'pv-take') { cvPayTake(); return }
       if (name === 'pv-back') { cvPayBack(); return }
       if (name === 'pv-close') { cvClosePayView(); return }
+      if (name === 'loc-new') { cvOpenLoc(); return }
+      if (name === 'loc-close') { cvCloseLoc(); return }
+      if (name === 'loc-send') { cvLocSend(); return }
+      if (name === 'loc-open') { cvLocTap(act); return }
+      if (name === 'lv-close') { cvCloseLocView(); return }
+      if (name === 'link-new') { cvOpenLinkPick(); return }
+      if (name === 'lp-close') { cvCloseLinkPick(); return }
+      if (name === 'link-fake') { cvOpenLink(); return }
+      if (name === 'link-real') { showToast(CV_LINK_REAL); return }
+      if (name === 'link-close') { cvCloseLink(); return }
+      if (name === 'link-send') { cvLinkSend(); return }
+      if (name === 'link-open') { cvLinkTap(act); return }
+      if (name === 'lv2-close') { cvCloseLinkView(); return }
       if (name === 'more-open') { cvOpenMore(); return }
       if (name === 'more-close') { cvCloseMore(); return }
       if (name === 'menu-close') { cvCloseMenu(); return }
       if (name === 'msg-copy') { cvMenuCopy(); return }
+      if (name === 'msg-recall') { cvMenuRecall(); return }
+      if (name === 'rc-open') { cvRcTap(act); return }
+      if (name === 'rc-close') { cvCloseRcView(); return }
+      if (name === 'msg-quote') { cvMenuQuote(); return }
+      if (name === 'quote-drop') { cvSetQuote(null); return }
+      if (name === 'quote-jump') { cvQuoteTap(act); return }
       if (name === 'msg-delete') { cvMenuDelete(); return }
       if (name === 'msg-pick') { cvMenuPick(); return }
       if (name === 'pick-exit') { cvExitPick(); return }
@@ -709,6 +1100,13 @@ function cvBindEvents(el) {
   })
 
   _cvVoiceInputEl.addEventListener('input', cvVoicePaint)
+
+  // 只认地点：详细地址是选填的，空着照样能发
+  _cvLocNameEl.addEventListener('input', cvLocPaint)
+
+  // 站名与地址缺哪个都发不出去，正文是选填的，不参与
+  _cvLinkNameEl.addEventListener('input', cvLinkPaint)
+  _cvLinkUrlEl.addEventListener('input', cvLinkPaint)
 
   // 非法字符当场剔掉。回写 value 会把光标顶到末尾，但只在真敲进非法字符时才发生，
   // 那一下光标本来就在末尾
@@ -813,6 +1211,7 @@ function cvRenderList(face) {
   cvCloseMenu()                    // 重画会换掉整份行元素，亮着的那一行会变成再也收不回的孤儿
   cvCancelPress()                  // 还挂着的计时器会拿着已经被换掉的旧气泡去开菜单
   cvStopPlay()                     // 正在播的那条也会被换掉，计时器只会去摘一个脱离文档的元素
+  cvStopHit()                      // 正亮着的那一行同理
 
   var list = cvList(_cvId)
   if (!list.length) {
@@ -836,10 +1235,14 @@ function cvRenderList(face) {
       day = key
     }
 
+    // 撤回的那条自成一组、也把前后两条断开：它在页面上是一行居中的提示不是气泡，
+    // 混在一组里会把头像与收角都算歪 —— 顶着它的那条会连头像都没有
     var prev = i > 0 ? list[i - 1] : null
     var next = i + 1 < list.length ? list[i + 1] : null
-    var first = newDay || !prev || prev.me !== m.me
-    var last = !next || next.me !== m.me || cvDayKey(next.at) !== key
+    var solo = m.rc === true
+    var first = newDay || solo || !prev || prev.me !== m.me || prev.rc === true
+    var last = solo || !next || next.me !== m.me || next.rc === true ||
+               cvDayKey(next.at) !== key
 
     html += cvRowHtml(m, first, last, m.me ? mine : face.avatar)
   }
@@ -849,28 +1252,49 @@ function cvRenderList(face) {
 }
 
 function cvRowHtml(m, first, last, avatar) {
+  var rc = m.rc === true
   var cls = 'cv-row ' + (m.me ? 'is-me' : 'is-ta') +
-            (first ? ' is-first' : '') + (last ? ' is-last' : '')
+            (first ? ' is-first' : '') + (last ? ' is-last' : '') + (rc ? ' is-rc' : '')
+  // 撤回的那条不挂头像也不挂时间：它是一行居中的提示，两样都会把它拉回「谁在什么时候说」，
+  // 而那正是撤回要收起来的东西。时刻仍在详情弹窗里给全
   // 一组里只有第一条带 <img>，其余留空壳占位，后面的气泡才与它对齐
-  var face = first ? '<img src="' + escapeHtml(avatar) + '" alt="">' : ''
-  var meta = last ? '<span class="cv-meta">' + escapeHtml(cvClock(m.at)) + '</span>' : ''
+  var face = first && !rc ? '<img src="' + escapeHtml(avatar) + '" alt="">' : ''
+  var meta = last && !rc ? '<span class="cv-meta">' + escapeHtml(cvClock(m.at)) + '</span>' : ''
 
   // 勾选圈平时 display: none，只有多选态才占位 —— 写死在结构里，
   // 进出多选就不用重画整份列表
   // 语音是两件：气泡本体，加上展开才出现的文字块，它们是兄弟不是父子
   var bubble
-  if (m.kind === 'voice') bubble = cvVoiceHtml(m)
+  if (rc) bubble = cvRcHtml(m)
+  else if (m.kind === 'voice') bubble = cvVoiceHtml(m)
   else if (m.kind === 'transfer') bubble = cvPayHtml(m)
+  else if (m.kind === 'location') bubble = cvLocHtml(m)
+  else if (m.kind === 'link') bubble = cvLinkHtml(m)
   else bubble = '<span class="cv-bubble">' + escapeHtml(m.text) + '</span>'
 
+  // 引用块摆在气泡**上面**、与它是兄弟不是父子：被引的那句不是这条消息的内容，
+  // 塞进气泡里会看着像自己说过的话。四种气泡都能这么挂，卡片类的也不用单独开一套
   return '<div class="' + cls + '" data-id="' + escapeHtml(m.id) + '">' +
            '<span class="cv-check"><re-icon icon="check" size="12"></re-icon></span>' +
            '<span class="cv-face">' + face + '</span>' +
            '<span class="cv-col">' +
+             // 撤回的那条连引用块一起收起来：那块是「这句话说给谁听」，
+             // 话都收回去了，单留一块引用挂在提示上面只是半截残留
+             (m.q && !rc ? cvQuoteHtml(m.q) : '') +
              bubble +
              meta +
            '</span>' +
          '</div>'
+}
+
+// 按 id 找列表上的那一行。不拼 querySelector 的属性选择器 ——
+// id 是从存储里读回来的，里面带个引号就把选择器拼坏了
+function cvRowEl(id) {
+  var rows = _cvListEl.querySelectorAll('.cv-row')
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i].getAttribute('data-id') === id) return rows[i]
+  }
+  return null
 }
 
 // ===== 语音条 =====
@@ -1057,14 +1481,9 @@ function cvPayTap(card) {
   cvOpenPayView(m)
 }
 
-// 按 id 找列表上的那张转账卡。不拼 querySelector 的属性选择器 ——
-// id 是从存储里读回来的，里面带个引号就把选择器拼坏了
 function cvPayCard(id) {
-  var rows = _cvListEl.querySelectorAll('.cv-row')
-  for (var i = 0; i < rows.length; i++) {
-    if (rows[i].getAttribute('data-id') === id) return rows[i].querySelector('.cv-pay')
-  }
-  return null
+  var row = cvRowEl(id)
+  return row ? row.querySelector('.cv-pay') : null
 }
 
 // 接收与退回是同一条路，只差落进去的状态与那句提示。
@@ -1141,7 +1560,7 @@ function cvPaySend() {
   var c = ctFindContact(_cvId)
   if (!c) return                             // 好友在别处被删了，这条不该再落进去
 
-  if (!cvPush(_cvId, true, _cvPayMemoEl.value.trim(), 'transfer', cents)) {
+  if (!cvPush(_cvId, true, _cvPayMemoEl.value.trim(), 'transfer', { amt: cents })) {
     showToast(CV_PUSH_FAIL)
     return
   }
@@ -1172,6 +1591,194 @@ function cvOpenPayView(m) {
 function cvClosePayView() {
   _cvPvMsgId = ''
   ctHideModal(_cvPayViewEl)
+}
+
+// ===== 位置 =====
+// 一张位置卡：上半是画出来的地图，下半是地点与详细地址。
+// 卡宽与转账卡定死同一档，地名长短不跟着抖 —— 一列卡排下来边缘才是齐的
+function cvLocHtml(m) {
+  return '<span class="cv-bubble cv-loc" data-act="loc-open">' +
+           '<span class="cv-loc-map">' +
+             cvLocMapHtml() +
+             '<span class="cv-loc-eyebrow">' + CV_LOC_EYEBROW + '</span>' +
+           '</span>' +
+           '<span class="cv-loc-body">' +
+             '<span class="cv-loc-name">' + escapeHtml(m.text) + '</span>' +
+             (m.addr ? '<span class="cv-loc-addr">' + escapeHtml(m.addr) + '</span>' : '') +
+           '</span>' +
+         '</span>'
+}
+
+function cvLocTap(card) {
+  // 长按刚弹出菜单时抬手也会补一次 click，这一下不能顺手把详情开出来
+  if (!_cvMenuModalEl.hidden) return
+
+  var row = card.closest('.cv-row')
+  if (!row) return
+  var m = cvFind(row.getAttribute('data-id'))
+  if (!m || m.kind !== 'location') return
+
+  cvOpenLocView(m)
+}
+
+// ===== 写位置弹窗 =====
+function cvOpenLoc() {
+  cvCloseMore()                              // 它是加号面板的下级，这一项真的做了事，面板该收起
+  _cvInputEl.blur()                          // 底栏那个输入框的软键盘不能压着弹窗
+
+  _cvLocNameEl.value = ''
+  _cvLocAddrEl.value = ''
+  cvLocPaint()
+  ctShowModal(_cvLocModalEl)
+}
+
+function cvCloseLoc() {
+  ctHideModal(_cvLocModalEl)
+}
+
+function cvLocPaint() {
+  if (_cvLocNameEl.value.trim()) _cvLocSendEl.classList.remove('is-idle')
+  else _cvLocSendEl.classList.add('is-idle')
+}
+
+function cvLocSend() {
+  var name = _cvLocNameEl.value.trim()
+  if (!name) return                          // 没填地点时发送键是压暗的，点了不发
+
+  var c = ctFindContact(_cvId)
+  if (!c) return                             // 好友在别处被删了，这条不该再落进去
+
+  if (!cvPush(_cvId, true, name, 'location', { addr: _cvLocAddrEl.value.trim() })) {
+    showToast(CV_PUSH_FAIL)
+    return
+  }
+
+  cvCloseLoc()
+  cvRenderList(ctFace(c))
+  cvScrollBottom()
+}
+
+// ===== 位置详情弹窗 =====
+function cvOpenLocView(m) {
+  _cvLvNameEl.textContent = m.text
+  _cvLvAddrEl.textContent = m.addr
+  _cvLvAddrEl.hidden = !m.addr               // 没填就不占位，留一条空槽比没有更难看
+  _cvLvTimeEl.textContent = cvDayText(m.at) + ' ' + cvClock(m.at)
+
+  ctShowModal(_cvLocViewEl)
+}
+
+function cvCloseLocView() {
+  ctHideModal(_cvLocViewEl)
+}
+
+// ===== 链接 =====
+// 地址里抠出主机名，只给卡与详情那条地址栏用。抠不出就把原样还回去 ——
+// 虚拟链接是手打的，本来就允许写「随便什么」，这里不做校验也不改写
+function cvLinkHost(url) {
+  var t = String(url).replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+  var cut = t.search(/[\/?#]/)
+  if (cut >= 0) t = t.slice(0, cut)
+  return t || url
+}
+
+// 一张链接卡：上半是网站名称与具体内容，下半隔一条色带写地址。
+// 卡宽与转账卡、位置卡定死同一档，站名长短不跟着抖 —— 一列卡排下来边缘才是齐的。
+// 下半只写主机名：整条地址在详情弹窗里给全，卡上这一行是「这是哪个站」，不是「这是哪一页」
+function cvLinkHtml(m) {
+  return '<span class="cv-bubble cv-link" data-act="link-open">' +
+           '<span class="cv-link-top">' +
+             '<span class="cv-link-name">' + escapeHtml(m.text) + '</span>' +
+             (m.desc ? '<span class="cv-link-desc">' + escapeHtml(m.desc) + '</span>' : '') +
+           '</span>' +
+           '<span class="cv-link-foot">' +
+             '<re-icon icon="link" size="12"></re-icon>' +
+             '<span class="cv-link-host">' + escapeHtml(cvLinkHost(m.url)) + '</span>' +
+             '<span class="cv-link-eyebrow">' + CV_LINK_EYEBROW + '</span>' +
+           '</span>' +
+         '</span>'
+}
+
+function cvLinkTap(card) {
+  // 长按刚弹出菜单时抬手也会补一次 click，这一下不能顺手把详情开出来
+  if (!_cvMenuModalEl.hidden) return
+
+  var row = card.closest('.cv-row')
+  if (!row) return
+  var m = cvFind(row.getAttribute('data-id'))
+  if (!m || m.kind !== 'link') return
+
+  cvOpenLinkView(m)
+}
+
+// ===== 选链接类型弹窗 =====
+function cvOpenLinkPick() {
+  cvCloseMore()                              // 它是加号面板的下级，这一项真的做了事，面板该收起
+  _cvInputEl.blur()                          // 底栏那个输入框的软键盘不能压着弹窗
+  ctShowModal(_cvLinkPickEl)
+}
+
+function cvCloseLinkPick() {
+  ctHideModal(_cvLinkPickEl)
+}
+
+// ===== 写链接弹窗 =====
+function cvOpenLink() {
+  cvCloseLinkPick()                          // 它是选类型那张的下级，选完了那张就该收起
+
+  _cvLinkNameEl.value = ''
+  _cvLinkUrlEl.value = ''
+  _cvLinkTextEl.value = ''
+  cvLinkPaint()
+  ctShowModal(_cvLinkModalEl)
+}
+
+function cvCloseLink() {
+  ctHideModal(_cvLinkModalEl)
+}
+
+function cvLinkPaint() {
+  if (_cvLinkNameEl.value.trim() && _cvLinkUrlEl.value.trim()) {
+    _cvLinkSendEl.classList.remove('is-idle')
+  } else {
+    _cvLinkSendEl.classList.add('is-idle')
+  }
+}
+
+function cvLinkSend() {
+  var name = _cvLinkNameEl.value.trim()
+  var url = _cvLinkUrlEl.value.trim()
+  if (!name || !url) return                  // 缺一件时发送键是压暗的，点了不发
+
+  var c = ctFindContact(_cvId)
+  if (!c) return                             // 好友在别处被删了，这条不该再落进去
+
+  if (!cvPush(_cvId, true, name, 'link', { url: url, desc: _cvLinkTextEl.value.trim() })) {
+    showToast(CV_PUSH_FAIL)
+    return
+  }
+
+  cvCloseLink()
+  cvRenderList(ctFace(c))
+  cvScrollBottom()
+}
+
+// ===== 链接详情弹窗 =====
+function cvOpenLinkView(m) {
+  // 窗里的地址与标题都跟着这一条走，只能现画。拼进去的字全过了 escapeHtml
+  _cvLkWinEl.innerHTML = cvLinkWinHtml(m)
+
+  // 站名与地址挤在同一行小字里：窗顶那一栏放不下整条地址，这一行才是把两样给全的地方
+  _cvLkUrlEl.textContent = m.text + ' ' + m.url
+  _cvLkTextEl.textContent = m.desc
+  _cvLkTextEl.hidden = !m.desc               // 没写就不占位，留一块空槽比没有更难看
+  _cvLkTimeEl.textContent = cvDayText(m.at) + ' ' + cvClock(m.at)
+
+  ctShowModal(_cvLinkViewEl)
+}
+
+function cvCloseLinkView() {
+  ctHideModal(_cvLinkViewEl)
 }
 
 // ===== 输入与发送 =====
@@ -1215,7 +1822,7 @@ function cvSend() {
 function cvOpenMore() {
   _cvInputEl.blur()                          // 收起软键盘，否则面板会被顶到屏幕外
   // 面板贴着底栏上沿，遮罩也只压到那里 —— 底栏跟着输入框长高，高度只能开的时候现量
-  _cvMoreModalEl.style.bottom = _cvBarEl.offsetHeight + 'px'
+  _cvMoreModalEl.style.bottom = cvFootH() + 'px'
   ctShowModal(_cvMoreModalEl)
 }
 
@@ -1358,8 +1965,9 @@ function cvMicPaint() {
 }
 
 // ===== 长按操作菜单 =====
-// 本期七项全是壳，点了什么都不做、也不关菜单 —— 收起只走点遮罩。
-// 两侧的人共用同一份菜单：哪几项该按「我发的 / 对方发的」区分，等接真功能时再挑
+// 两侧的人共用同一份菜单：哪几项该按「我发的 / 对方发的」区分，等接真功能时再挑。
+// 唯一按消息挑的是「撤回」—— 已经撤回过的那条上它是个空动作，整项藏掉，
+// 不做成点了没反应的死键
 function cvOpenMenu(bubble) {
   var row = bubble.closest('.cv-row')
   if (!row) return
@@ -1371,6 +1979,11 @@ function cvOpenMenu(bubble) {
   _cvMenuRowEl = row
   _cvMenuMsgId = row.getAttribute('data-id')
   row.classList.add('is-acting')             // 抬到遮罩之上：压暗整页，只留这一条
+
+  // 藏「撤回」那一项。菜单是一行四个的宫格，少一项自己就收成 4 / 2，落点照常算
+  var m = cvFind(_cvMenuMsgId)
+  if (m && m.rc) _cvMenuEl.classList.add('is-rc')
+  else _cvMenuEl.classList.remove('is-rc')
 
   // 先去 hidden 才量得到菜单尺寸，落点定完再交给 ctShowModal() 走淡入
   _cvMenuModalEl.hidden = false
@@ -1395,7 +2008,7 @@ function cvPlaceMenu(bubble, mine) {
   var h = _cvMenuEl.offsetHeight
 
   var minTop = _cvHeaderEl.offsetHeight + CV_MENU_SAFE
-  var maxTop = page.height - _cvBarEl.offsetHeight - CV_MENU_SAFE - h
+  var maxTop = page.height - cvFootH() - CV_MENU_SAFE - h
   var above = b.top - page.top - CV_MENU_GAP - h >= minTop
   var top = above ? b.top - page.top - CV_MENU_GAP - h
                   : b.bottom - page.top + CV_MENU_GAP
@@ -1464,16 +2077,30 @@ function cvDropMsgs(ids) {
 }
 
 // ===== 菜单里的三项真动作 =====
-// 转账卡上没有正文，复制的是金额加留言 —— 复制一张空白只会像是复制失败了
+// 转账卡上没有正文，复制的是金额加留言 —— 复制一张空白只会像是复制失败了。
+// 位置卡的 text 就是地点，再把详细地址接上，复制出去才是一条能直接发给别人的地址。
+// 链接卡同理，复制的是站名加地址 —— 正文是打开之后才看的东西，不跟着走
 function cvCopyText(m) {
-  if (m.kind !== 'transfer') return m.text
-  return CV_PAY_SIGN + cvPayText(m.amt) + (m.text ? ' ' + m.text : '')
+  if (m.kind === 'transfer') return CV_PAY_SIGN + cvPayText(m.amt) + (m.text ? ' ' + m.text : '')
+  if (m.kind === 'location') return m.text + (m.addr ? ' ' + m.addr : '')
+  if (m.kind === 'link') return m.text + ' ' + m.url
+  return m.text
 }
 
 function cvMenuCopy() {
   var m = cvFind(_cvMenuMsgId)
   cvCloseMenu()                              // 这一项真的做了事，收起菜单
   if (m) cvCopy(cvCopyText(m))
+}
+
+// 引用完不发也无所谓：底栏那条随时能撤掉。顺手聚焦输入框 ——
+// 引用之后紧接着要做的事一定是打字
+function cvMenuQuote() {
+  var m = cvFind(_cvMenuMsgId)
+  cvCloseMenu()                              // 这一项真的做了事，收起菜单
+  if (!m) return
+  cvSetQuote({ id: m.id, me: m.me, text: cvQuoteText(m) })
+  _cvInputEl.focus()
 }
 
 function cvMenuDelete() {
@@ -1488,6 +2115,180 @@ function cvMenuPick() {
   var id = _cvMenuMsgId
   cvCloseMenu()
   cvEnterPick(id)
+}
+
+// ===== 引用 =====
+// 被引的那句直接借会话行的摘要：语音仍是 [语音]、转账仍带金额 ——
+// 引用块与会话行是同一件事「一句话说清那条消息」，两处不该各写一套。
+// 换行压成空格再截断：引用块最多两行，带着换行会把它顶得比气泡还高
+function cvQuoteText(m) {
+  var t = cvSummary(m).replace(/\s+/g, ' ').trim()
+  return t.length > CV_Q_MAX ? t.slice(0, CV_Q_MAX) + '…' : t
+}
+
+// 引用块与底栏引用条上那个名字。对方的名字取顶栏现在挂着的那一个 ——
+// 快照里不存名字，改了备注之后旧的引用也跟着改过来
+function cvQuoteName(q) {
+  return q.me ? CV_Q_ME : _cvNameEl.textContent
+}
+
+function cvQuoteHtml(q) {
+  return '<span class="cv-quote" data-act="quote-jump">' +
+           '<span class="cv-quote-name">' + escapeHtml(cvQuoteName(q)) + '</span>' +
+           '<span class="cv-quote-text">' + escapeHtml(q.text) + '</span>' +
+         '</span>'
+}
+
+// 传 null 就是取消引用。底栏那条的显隐只从这一处改
+function cvSetQuote(q) {
+  _cvQuote = q || null
+  if (!_cvQBarEl) return                     // 页面还没建起来，只记状态
+
+  _cvQBarEl.hidden = !_cvQuote
+  if (!_cvQuote) return
+  _cvQBarNameEl.textContent = cvQuoteName(_cvQuote)
+  _cvQBarSumEl.textContent = _cvQuote.text
+}
+
+// 点引用块跳回被引的那条。原消息已经被删掉时如实说一句 ——
+// 引用块自己还留着，它是这条消息说给谁听的凭据，不该跟着原消息一起没
+function cvQuoteTap(chip) {
+  // 长按刚弹出菜单时抬手也会补一次 click，这一下不能顺手跳走
+  if (!_cvMenuModalEl.hidden) return
+
+  var row = chip.closest('.cv-row')
+  if (!row) return
+  var m = cvFind(row.getAttribute('data-id'))
+  if (!m || !m.q) return
+
+  var target = cvRowEl(m.q.id)
+  if (!target) { showToast(CV_Q_GONE); return }
+  cvJumpTo(target)
+}
+
+// 跳过去并亮一下。滚动不做平滑 —— 与打开、发送后跳到底是同一个说法，
+// 滚动过程只是噪音，一眼落在那条上才是要的
+function cvJumpTo(row) {
+  cvStopHit()
+  row.scrollIntoView({ block: 'center' })
+  void row.offsetHeight                      // 连点同一条也要重放，先强制重排把动画归零
+  row.classList.add('is-hit')
+
+  _cvHitEl = row
+  _cvHitTimer = setTimeout(cvStopHit, CV_Q_HIT_MS)
+}
+
+function cvStopHit() {
+  if (_cvHitTimer) {
+    clearTimeout(_cvHitTimer)
+    _cvHitTimer = 0
+  }
+  if (!_cvHitEl) return
+  _cvHitEl.classList.remove('is-hit')
+  _cvHitEl = null
+}
+
+// ===== 撤回 =====
+// 提示上那句话。对方那侧接的是顶栏现在挂着的昵称，与引用块同一个取法 ——
+// 消息里不存名字，改了备注之后旧的提示也跟着改过来
+function cvRcWord(m) {
+  return m.me ? CV_RC_ME : _cvNameEl.textContent + ' ' + CV_RC_TA
+}
+
+// 一条撤回：居中的一颗小药丸，那句话 + 一竖线 + 「查看」。
+// 它仍然是 .cv-bubble —— 长按菜单、多选与删除都认这个类名，换个类名就等于
+// 撤回之后这条既删不掉也选不中。右端那句「查看」是它与真的系统提示唯一的区别，
+// 不写的话没人知道点得动
+function cvRcHtml(m) {
+  return '<span class="cv-bubble cv-rc" data-act="rc-open">' +
+           '<span class="cv-rc-word">' + escapeHtml(cvRcWord(m)) + '</span>' +
+           '<i class="cv-rc-sep"></i>' +
+           '<span class="cv-rc-more">' + CV_RC_HINT + '</span>' +
+         '</span>'
+}
+
+function cvRcTap(pill) {
+  // 长按刚弹出菜单时抬手也会补一次 click，这一下不能顺手把原文摊开
+  if (!_cvMenuModalEl.hidden) return
+
+  var row = pill.closest('.cv-row')
+  if (!row) return
+  var m = cvFind(row.getAttribute('data-id'))
+  if (!m || !m.rc) return
+
+  cvOpenRcView(m)
+}
+
+// 菜单里的「撤回」。不弹二次确认、也不限时间，与删除是同一套规矩 ——
+// 本站只有自己一个人，「两分钟内才能撤回」那条规矩在这里只是碍事。
+// 两侧都能撤：对方那条本来也是自己摆出来的，能删就没有理由不能撤
+function cvMenuRecall() {
+  var m = cvFind(_cvMenuMsgId)
+  cvCloseMenu()                              // 这一项真的做了事，收起菜单
+  if (!m || m.rc) return
+
+  m.rc = true
+  m.rcAt = Date.now()
+  if (!cvSave()) {
+    delete m.rc                              // 落盘失败就是没撤回，内存必须还原
+    delete m.rcAt
+    showToast(CV_RC_FAIL)
+    return
+  }
+
+  // 这里必须重画整份列表，不能像收款那样只刷一处：整条的形态换了，
+  // 前后两条的头像、收角与时间都跟着变
+  var c = ctFindContact(_cvId)
+  if (c) cvRenderList(ctFace(c))
+  showToast(CV_RC_DONE)
+}
+
+// ===== 撤回详情弹窗 =====
+// 原文按 kind 摊成若干条「小标题 + 内容」。文字消息只有正文一条、不给它加小标题 ——
+// 卡上那枚小标已经说了这是一条文字消息。
+// 空着的选填项（转账留言、详细地址、链接正文）由 cvRcBodyHtml() 滤掉，这里照列不误
+function cvRcRows(m) {
+  if (m.kind === 'voice') return [['语音内容', m.text]]
+  if (m.kind === 'transfer') {
+    return [['金额', CV_PAY_SIGN + cvPayText(m.amt)],
+            ['留言', m.text],
+            ['状态', cvPayState(m, CV_PAY_VIEW)]]
+  }
+  if (m.kind === 'location') return [['地点', m.text], ['详细地址', m.addr]]
+  if (m.kind === 'link') return [['网站', m.text], ['地址', m.url], ['内容', m.desc]]
+  return [['', m.text]]
+}
+
+function cvRcBodyHtml(m) {
+  var rows = cvRcRows(m)
+  var html = ''
+  for (var i = 0; i < rows.length; i++) {
+    if (!rows[i][1]) continue                // 选填的那几件空着就不占位，留一条空槽比没有更难看
+    html += '<div class="cv-rc-item">' +
+              (rows[i][0] ? '<span class="cv-rc-label">' + escapeHtml(rows[i][0]) + '</span>' : '') +
+              '<span class="cv-rc-value">' + escapeHtml(rows[i][1]) + '</span>' +
+            '</div>'
+  }
+  return html
+}
+
+function cvRcStamp(ts) {
+  return cvDayText(ts) + ' ' + cvClock(ts)
+}
+
+function cvOpenRcView(m) {
+  _cvRcKindEl.textContent = CV_RC_KIND[m.kind] || CV_RC_KIND.text
+  _cvRcBodyEl.innerHTML = cvRcBodyHtml(m)    // 拼进去的字全过了 escapeHtml
+  _cvRcBodyEl.scrollTop = 0                  // 上一条看到一半的位置不能留给下一条
+  // 两个时刻各占一行：换行由 textContent 带进来，靠 css 的 pre-line 生效。
+  // 一律带上日期 —— 撤回与发送不一定在同一天，只给时分会看不出隔了多久
+  _cvRcTimeEl.textContent = CV_RC_SENT + cvRcStamp(m.at) + '\n' + CV_RC_AT + cvRcStamp(m.rcAt)
+
+  ctShowModal(_cvRcViewEl)
+}
+
+function cvCloseRcView() {
+  ctHideModal(_cvRcViewEl)
 }
 
 // ===== 多选态 =====
@@ -1559,6 +2360,12 @@ function cvPickDelete() {
   if (cvDropMsgs(_cvPicked)) cvExitPick()
 }
 
+// 底栏整块的实测高度。引用条贴在底栏上沿、与它是一体的，露着时要一起算进去 ——
+// 加号面板的落点与长按菜单的下界都按这个数夹
+function cvFootH() {
+  return _cvBarEl.offsetHeight + (_cvQBarEl.hidden ? 0 : _cvQBarEl.offsetHeight)
+}
+
 // 打开与发送后都直接跳到底：滚动过程只是噪音，不做平滑
 function cvScrollBottom() {
   if (_cvBodyEl) _cvBodyEl.scrollTop = _cvBodyEl.scrollHeight
@@ -1577,6 +2384,7 @@ function openChatRoom(contactId) {
 
   cvSeed(contactId)
   cvExitPick()                               // 多选态挂在常驻 DOM 上，进来必须是普通聊天的样子
+  cvSetQuote(null)                           // 引用条同理，更何况上一次引的是别人会话里的消息
 
   // 每次打开都重填。此时页面还在屏幕外，看不到重填的过程
   var face = ctFace(c)
@@ -1587,6 +2395,12 @@ function openChatRoom(contactId) {
   cvCloseVoice()
   cvClosePay()
   cvClosePayView()
+  cvCloseLoc()
+  cvCloseLocView()
+  cvCloseLinkPick()
+  cvCloseLink()
+  cvCloseLinkView()
+  cvCloseRcView()
 
   _cvEl.setAttribute('aria-hidden', 'false')
 
@@ -1609,8 +2423,16 @@ function closeChatRoom() {
   cvCloseVoice()                             // 顺带把还开着的麦克风关掉
   cvClosePay()
   cvClosePayView()
+  cvCloseLoc()
+  cvCloseLocView()
+  cvCloseLinkPick()
+  cvCloseLink()
+  cvCloseLinkView()
+  cvCloseRcView()
   cvStopPlay()                               // 播放的计时器不能跟着页面滑走还挂着
+  cvStopHit()                                // 高亮的计时器同理
   cvExitPick()                               // 多选态也不能跟着滑出去，下次进来还得是它
+  cvSetQuote(null)                           // 引的是这条会话里的消息，人都退出去了它没有意义
   _cvEl.classList.remove('show')
   _cvEl.setAttribute('aria-hidden', 'true')
 

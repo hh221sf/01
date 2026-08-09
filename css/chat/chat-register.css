@@ -9,7 +9,7 @@
    * 值必须与 .api-page 保持一致，否则复用过来的部件会塌成没圆角、没底色的一坨 */
   --card-radius: 20px;
   --press-bg: var(--c-surface-3);
-  --field-h: 48px;
+  --field-h: 42px;
   --btn-h: 46px;
 
   /* 字号 / 字重不在这里定义：统一走 base.css :root 的 --title-* / --label-* / --row-* */
@@ -19,7 +19,7 @@
   z-index: 10;                   /* 一级页，与设置页 / 档案页 / 世界书页同级，彼此不会同时打开 */
   display: flex;
   flex-direction: column;
-  background: var(--c-surface);  /* 必须不透明，完整盖住主屏 */
+  background: var(--c-bg);       /* 必须不透明，完整盖住主屏 */
 
   transform: translateX(100%);
   visibility: hidden;
@@ -137,6 +137,11 @@
 .cr-avatar:active { transform: scale(0.96); }
 
 /* ===== 表单 ===== */
+/* 页底是白的，输入框往下压一档灰才分得出来，与 API 页的配色关系正好错开一级 */
+.cr-page .api-field-box { background: var(--c-surface); }
+/* 视口锁了缩放（index.html 的 maximum-scale=1），不会触发 iOS 聚焦放大 */
+.cr-page .api-input { font-size: 14px; }
+
 .cr-field { margin-bottom: 12px; }
 
 .cr-field-label {
@@ -160,7 +165,7 @@
 .cr-fold {
   overflow: hidden;
   border-radius: var(--card-radius);
-  background: var(--c-surface-2);
+  background: var(--c-surface);   /* 与上面的输入框同底 */
 }
 
 .cr-fold-head {
@@ -189,7 +194,7 @@
   color: var(--c-text);
 }
 
-/* 固定说明，不跟着正文变；超长省略，不许换行把卡片顶高 */
+/* 固定说明，不跟着正文变，展开后也留着；超长省略，不许换行把卡片顶高 */
 .cr-fold-sub {
   display: block;
   margin-top: 3px;
@@ -200,10 +205,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* 展开后输入框自带占位符，头上再摆一遍说明是重复的。
- * 头的高度由 min-height 兜着，收放不会跳 */
-.cr-fold.is-open .cr-fold-sub { display: none; }
-
 .cr-fold-chevron {
   flex: none;
   display: flex;
@@ -228,8 +229,8 @@
   border: none;
   background: none;
   font-family: inherit;
-  /* 必须 >= 16px，否则 iOS 一聚焦就把整页放大 */
-  font-size: 16px;
+  /* 与上面的 .api-input 同字号；视口锁了缩放，不会触发 iOS 聚焦放大 */
+  font-size: 14px;
   line-height: 1.6;
   color: var(--c-text);
   resize: none;

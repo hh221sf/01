@@ -390,7 +390,7 @@ function ctChatsPanelHtml() {
 // 两个面板共用同一条搜索行，只差占位符与它筛的那份列表
 function ctSearchHtml(key, ph) {
   return '<div class="ct-search">' +
-           '<re-icon icon="search" size="16"></re-icon>' +
+           '<re-icon icon="search" size="14"></re-icon>' +
            '<input type="search" data-search="' + key + '" placeholder="' + escapeHtml(ph) + '"' +
                  ' aria-label="' + escapeHtml(ph) + '"' +
                  ' autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">' +
@@ -421,7 +421,7 @@ function ctMePanelHtml() {
 
            '<div class="api-section-label">Identity</div>' +
            ctMeFieldHtml('name', '姓名', '你的真实称呼') +
-           ctMeFieldHtml('nickname', '昵称', '聊天里显示的名字') +
+           ctMeFieldHtml('nickname', '昵称', '聊天软件昵称') +
 
            '<div class="api-section-label">Credential</div>' +
            '<div class="cr-field">' +
@@ -443,7 +443,7 @@ function ctMePanelHtml() {
              '</button>' +
              '<div class="cr-fold-body">' +
                '<textarea class="cr-area" data-me="mask" rows="5" aria-label="用户面具"' +
-                        ' placeholder="描述你在聊天里的身份、性格、说话方式……"></textarea>' +
+                        ' placeholder="描述你的身份、性格、说话方式……"></textarea>' +
              '</div>' +
            '</div>' +
 
@@ -828,7 +828,7 @@ function ctSectionsHtml(list, listKey, kind) {
               '<button class="ct-group-head" type="button" data-fold="' + escapeHtml(foldKey) + '"' +
                      ' aria-expanded="' + (folded ? 'false' : 'true') + '">' +
                 '<span class="ct-group-name">' + escapeHtml(name) + '</span>' +
-                '<span class="ct-group-chevron"><re-icon icon="chevron-down" size="16"></re-icon></span>' +
+                '<span class="ct-group-chevron"><re-icon icon="angle-down" size="16"></re-icon></span>' +
               '</button>' +
               '<div class="ct-group-body">'
 
@@ -903,7 +903,7 @@ function ctRenderFind() {
   var q = _ctFind.trim().toLowerCase()
   if (!q) {
     _ctAddListEl.innerHTML = ''
-    ctPaintTip(_ctAddTipEl, '输入对方的 Chat ID 查找')
+    ctPaintTip(_ctAddTipEl, ' 输入对方 ID 查找')
     return
   }
 

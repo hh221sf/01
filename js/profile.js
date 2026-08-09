@@ -285,7 +285,7 @@ function buildProfilePage() {
       '<div class="pf-search">' +
         '<div class="pf-search-box">' +
           '<re-icon icon="search" size="18"></re-icon>' +
-          '<input type="search" placeholder="搜索姓名 / 账号 / 昵称 / 分组" aria-label="搜索角色"' +
+          '<input type="search" placeholder="搜索角色 / 档案信息 / 分组" aria-label="搜索角色"' +
                 ' autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">' +
         '</div>' +
       '</div>' +

@@ -265,6 +265,113 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* ===== 引用块 ===== */
+/* 见 PROMPT/21_聊天会话页.md §14。它在气泡**上面**、是气泡的兄弟不是儿子 ——
+ * 被引的那句不是这条消息的内容，塞进气泡里会看着像自己说过的话。
+ * 底色借语音转写那一套（--c-bg 加一圈细边）：既不像我方气泡也不像对方气泡，
+ * 一眼就知道是附在这条上的另一段话。四边同一档细边，不给哪一侧加粗 ——
+ * 靠哪边站已经由整行的方向说清了 */
+.cv-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-width: 100%;
+  margin-bottom: 3px;
+  padding: 5px 10px;
+  border: 1px solid var(--cv-note-line);
+  border-radius: 12px;
+  background: var(--cv-note-bg);
+  transition: transform 0.15s var(--ease);
+}
+/* 这一块本身是一颗按钮（跳回被引的那条），按压缩整块，与转账卡同一个反馈 */
+.cv-quote:active { transform: scale(0.97); }
+
+.cv-quote-name {
+  max-width: 100%;
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  line-height: 1.4;
+  color: var(--c-sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 最多两行，超出省略：引用块比气泡矮才是「附注」，一长就抢了正文的位置。
+ * 预览本身在 cvQuoteText() 里已经截过一次，这里是窄屏上的第二道 */
+.cv-quote-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--row-value-size);
+  line-height: 1.35;
+  color: var(--c-hint);
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+/* 跳过去之后亮一下：一圈外扩的描边，1.2s 自己散掉（时长与 CV_Q_HIT_MS 同值）。
+ * 描边画在气泡上不是整行上 —— 行是满宽的，亮起来会像整页闪了一下 */
+.cv-row.is-hit .cv-bubble { animation: cv-hit 1.2s var(--ease); }
+@keyframes cv-hit {
+  0%, 100% { box-shadow: 0 0 0 0 transparent; }
+  18%, 62% { box-shadow: 0 0 0 3px var(--c-surface-3); }
+}
+
+/* ===== 撤回后的那一行 ===== */
+/* 见 PROMPT/21_聊天会话页.md §15。撤回不删内容，只把这条折成一行居中的提示。
+ * 它仍然是 .cv-bubble —— 长按菜单、多选与删除都认这个类名。
+ * 整行居中不靠边站：撤回之后「谁发的」不再是重点，靠边反而像另一种气泡。
+ * 底色借引用块那一套（--cv-note-bg 加一圈细边）：既不像我方气泡也不像对方气泡 */
+.cv-row.is-rc .cv-face { display: none; }
+.cv-row.is-rc .cv-col {
+  flex: 1;
+  max-width: 100%;
+  align-items: center;
+}
+
+.cv-bubble.cv-rc {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border: 1px solid var(--cv-note-line);
+  border-radius: 999px;          /* 药丸形，与两侧的气泡一眼分开 */
+  font-size: var(--label-size);
+  line-height: 1.5;
+  white-space: nowrap;           /* 整条不折行，长昵称由下面那段省略 */
+  transition: transform 0.15s var(--ease);
+}
+/* 两侧共用同一个长相：气泡的那两条按方向分色的规则要在这里压回来 */
+.cv-row.is-me .cv-bubble.cv-rc,
+.cv-row.is-ta .cv-bubble.cv-rc {
+  background: var(--cv-note-bg);
+  color: var(--c-hint);
+}
+/* 这一颗本身是按钮（点开看原文），按压缩整块，与引用块、三张卡同一个反馈 */
+.cv-bubble.cv-rc:active { transform: scale(0.97); }
+
+/* 长昵称在这里截断，「查看」与那条竖线不跟着被挤走 —— 它们是这颗药丸点得动的唯一提示 */
+.cv-rc-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cv-rc-sep {
+  flex: none;
+  width: 1px;
+  height: 10px;
+  background: var(--cv-note-line);
+}
+
+.cv-rc-more {
+  flex: none;
+  color: var(--c-text);          /* 比那句提示深一档：这两个字才是能按的地方 */
+}
+
 /* ===== 底栏 ===== */
 /* 输入框会跟着内容长高，两侧按钮用 flex-end 贴住底边，不跟着往中间跑 */
 .cv-bar {
@@ -349,6 +456,70 @@
 .cv-send.is-idle {
   background: var(--cv-fill);
   color: var(--c-hint);
+}
+
+/* ===== 底栏上沿的引用条 ===== */
+/* 正在引用谁、引的是哪一句，右端一颗撤销键，整条一行不换行。
+ * 它与底栏之间隔一条细线：两者是一体的两层，不是两个独立的条 —— 底栏自己那条上边线仍在。
+ * 高度由内容决定，加号面板的落点要现量（cvFootH()），不能写死 */
+.cv-qbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px 7px 14px;
+  border-top: 1px solid var(--c-border);
+  background: var(--c-bg);
+}
+.cv-qbar > re-icon {
+  flex: none;
+  color: var(--c-sub);           /* reicon 内部用 currentColor */
+}
+
+.cv-qbar-line {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+/* 名字不许被挤没：最长占一半，剩下的宽度才归那句预览 */
+.cv-qbar-name {
+  flex: none;
+  max-width: 50%;
+  font-size: var(--row-value-size);
+  font-weight: var(--label-weight);
+  color: var(--c-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cv-qbar-sum {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--row-value-size);
+  color: var(--c-hint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cv-qbar-x {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--c-hint);
+  transition: transform 0.15s var(--ease), color var(--dur) var(--ease);
+}
+.cv-qbar-x:active {
+  transform: scale(0.88);
+  color: var(--c-text);
 }
 
 /* ===== 多功能面板 ===== */
@@ -466,6 +637,10 @@
 }
 .cv-menu-item:active { background: var(--press-bg); }
 
+/* 已经撤回过的那一条：整项藏掉，宫格自己收成 4 / 2。
+ * 不做成压暗的死键 —— 对着一条已经收起来的消息再点一次撤回，什么都不该发生 */
+.cv-menu.is-rc [data-act="msg-recall"] { display: none; }
+
 .cv-menu-label {
   max-width: 100%;
   font-size: var(--cv-menu-label-size);
@@ -484,6 +659,8 @@
 
 .cv-page.is-picking .cv-header,
 .cv-page.is-picking .cv-bar { display: none; }
+/* 引用条跟着输入栏一起藏：多选态里没有「发一条」这回事 */
+.cv-page.is-picking .cv-qbar { display: none; }
 .cv-page.is-picking .cv-pick-header,
 .cv-page.is-picking .cv-pick-bar { display: flex; }
 
@@ -706,7 +883,7 @@
   display: flex;
   padding: 12px 16px;
   border-radius: 18px;
-  background: var(--c-surface-2);
+  background: var(--c-surface);
 }
 
 .cv-voice-input {
@@ -717,8 +894,8 @@
   border: none;
   background: none;
   font-family: inherit;
-  /* 必须 >= 16px，否则 iOS 一聚焦就把整页放大 */
-  font-size: 16px;
+  /* 小于 16px 靠 index.html 那条锁缩放的 viewport 兜住，别把它删了 */
+  font-size: 14px;
   line-height: 24px;             /* 与 height 是一套，改一个要一起改 */
   color: var(--c-text);
   resize: none;
@@ -1029,7 +1206,7 @@
   margin-top: 16px;
   padding: 12px 16px;
   border-radius: 18px;
-  background: var(--c-surface-2);
+  background: var(--c-surface);
 }
 
 .cv-pay-memo-input {
@@ -1039,8 +1216,8 @@
   border: none;
   background: none;
   font-family: inherit;
-  /* 必须 >= 16px，否则 iOS 一聚焦就把整页放大 */
-  font-size: 16px;
+  /* 小于 16px 靠 index.html 那条锁缩放的 viewport 兜住，别把它删了 */
+  font-size: 14px;
   line-height: 24px;
   color: var(--c-text);
   -webkit-appearance: none;
@@ -1152,6 +1329,750 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* ===== 位置卡 ===== */
+/* 与转账卡同一个思路：卡里所有颜色都走 currentColor（气泡的字色），
+ * 我方 / 对方、白天 / 夜间四种组合自动跟着走，不为位置卡另写一套变量。
+ * 上半是画出来的地图、下半是地点，形态往「一张明信片」上靠。
+ * 地图里的路网与街区跟真实坐标毫无关系，本站没有地图数据，见 PROMPT/21_聊天会话页.md §13 */
+.cv-bubble.cv-loc {
+  display: flex;
+  flex-direction: column;
+  width: 196px;                  /* 与转账卡定死同一档：一列卡排下来边缘才是齐的 */
+  padding: 0;                    /* 内边距下放到上下两块自己身上，地图才铺得到边 */
+  overflow: hidden;              /* 地图要被气泡的圆角裁住，否则会顶出两个直角 */
+  white-space: normal;           /* 气泡基座是 pre-wrap，这张卡里的换行由各块自己管 */
+  cursor: pointer;
+  -webkit-user-select: none;     /* 长按是弹菜单，不该顺手选中里面的字 */
+  user-select: none;
+  transition: transform 0.15s var(--ease);
+}
+
+/* 位置卡片单独颜色，与转账卡同值 */
+.cv-row.is-me .cv-bubble.cv-loc,
+.cv-row.is-ta .cv-bubble.cv-loc {
+  background: var(--c-surface);
+  color: var(--c-text);
+}
+
+/* 按压缩整张卡：这张卡本身就是一颗按钮（开详情），与转账卡同一个处理 */
+.cv-bubble.cv-loc:active { transform: scale(0.97); }
+
+/* 三个变量把这张图钉死，卡与详情弹窗各自覆写就能换一套：
+ * --cv-map-bg  底下那块「纸」的颜色，钉子的白边要贴着它抠出来
+ * --cv-map-x/y 路口所在的点。两条主路与钉子全都以它为中心对齐（各自 translate -50%），
+ *              所以换尺寸、换位置都不会错位 —— 千万不要改回用像素边距去凑 */
+.cv-loc-map {
+  --cv-map-bg: var(--c-surface);
+  --cv-map-x: 30%;
+  --cv-map-y: 66%;
+  position: relative;
+  height: 92px;
+  overflow: hidden;              /* 路网都是故意越界铺的，越出去那截要裁掉 */
+}
+
+/* 地皮。仍旧走 currentColor + 伪元素：浅底上压深一档、深底上提亮一档，两个方向都成立 */
+.cv-loc-map::before,
+.cv-lv-map::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  opacity: 0.05;
+}
+
+/* 三条路。都往两头铺出边界之外 —— 停在卡里就成了三根悬空的短横，不像路 */
+.cv-loc-road {
+  position: absolute;
+  display: block;
+  background: currentColor;
+  opacity: 0.13;
+}
+/* 两条主路的粗细走像素而不是百分比：详情弹窗那张图高一档，
+ * 按比例给会连路一起放粗，看着就不是同一座城了 */
+.cv-loc-road-a {                 /* 横向主路 */
+  left: -10%;
+  right: -10%;
+  top: var(--cv-map-y);
+  height: 10px;
+  transform: translateY(-50%);
+}
+.cv-loc-road-b {                 /* 纵向支路 */
+  left: var(--cv-map-x);
+  top: -10%;
+  bottom: -10%;
+  width: 11px;
+  transform: translateX(-50%);
+}
+.cv-loc-road-c {                 /* 上面那条小路，比主路细 —— 两条一样粗就成了棋盘 */
+  left: -10%;
+  right: -10%;
+  top: 24%;
+  height: 6px;
+}
+
+/* 街区，压得比路更淡：它只是块地，不该跟路抢。
+ * 夹在两条横路之间、贴右边 —— 右下角要空着留给那枚水印，压上去两个都读不清 */
+.cv-loc-park {
+  position: absolute;
+  right: 10%;
+  top: 36%;
+  width: 26%;
+  height: 19%;
+  display: block;
+  border-radius: 3px;
+  background: currentColor;
+  opacity: 0.09;
+}
+
+/* 钉子落在路口上，是这张地图上唯一的实心块。
+ * 底色必须画在伪元素上：同一层里 background: currentColor 取的是这一层改过之后的 color，
+ * 直接写会让底和图标同色、整枚糊成一片。外面那圈白边贴着地图底色抠，钉子才浮得起来 */
+.cv-loc-pin {
+  position: absolute;
+  left: var(--cv-map-x);
+  top: var(--cv-map-y);
+  width: 28px;
+  height: 28px;
+  transform: translate(-50%, -50%);   /* 与两条主路同一个对齐方式，正压在路口上 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--cv-map-bg);
+}
+.cv-loc-pin::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: currentColor;
+}
+/* 图标翻成地图的底色 —— 与转账卡处理完那枚印章是同一个说法 */
+.cv-loc-pin re-icon {
+  position: relative;            /* 压在上面那层底色之上 */
+  display: block;
+  color: var(--cv-map-bg);
+}
+
+/* 地图右下角的水印，与转账卡落款那枚 TRANSFER 小标同一套：
+ * 大写、拉开字距、最弱的一档。letter-spacing 会在最后一个字母后面也加一份，要补负边距抵消 */
+.cv-loc-eyebrow {
+  position: absolute;
+  right: 9px;
+  bottom: 6px;
+  margin-right: -0.16em;
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  line-height: 1.2;
+  letter-spacing: 0.16em;
+  opacity: 0.3;
+}
+
+.cv-loc-body {
+  padding: 9px 13px 11px;
+}
+
+/* 下面这两条位置卡与链接卡共用：站名一行截断、正文两行截断，
+ * 两张卡在这一档上是同一形，各写一份同值的只会改散 */
+.cv-loc-name,
+.cv-link-name {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 详细地址最多两行，再长就截断 —— 卡宽是定死的，放它一直往下长会把整列卡撑得参差不齐。
+ * 链接卡的正文同理，长的那份留到详情弹窗里看 */
+.cv-loc-addr,
+.cv-link-desc {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  margin-top: 3px;
+  font-size: var(--row-value-size);
+  line-height: 1.35;
+  opacity: 0.55;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+/* ===== 写位置弹窗 ===== */
+/* 居中卡片，骨架与写转账那张同一套，本节只写卡里的东西。
+ * 地点与详细地址是同一档东西，两条都收在灰底槽里，各自头上顶一行英文小标题分开 */
+/* 槽头上那行小标题：与卡片顶那条大眉标同一套字，靠 --c-hint 压在底下那条槽之下 */
+.cv-loc-label {
+  margin: 0 4px 7px;
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  line-height: 1.2;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--c-hint);
+}
+/* 第二组往下让开一档 —— 紧贴上一条槽的标题会读成那条槽的注脚。
+ * 槽之间的距离全由这一条给，槽本身不带 margin */
+.cv-loc-name-field + .cv-loc-label { margin-top: 14px; }
+
+.cv-loc-name-field,
+.cv-loc-addr-field {
+  display: flex;
+  align-items: center;
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: var(--c-surface);
+}
+
+.cv-loc-name-input,
+.cv-loc-addr-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: inherit;
+  /* 小于 16px 靠 index.html 那条锁缩放的 viewport 兜住，别把它删了 */
+  font-size: 14px;
+  line-height: 24px;
+  color: var(--c-text);
+  -webkit-appearance: none;
+  appearance: none;
+}
+.cv-loc-name-input::placeholder,
+.cv-loc-addr-input::placeholder { color: var(--c-hint); }
+
+/* 获取定位：整宽次级键，走描边不走灰底 ——
+ * 它填的是上面那两栏，不是又一个输入槽，形态就不该跟地址那条槽一样 */
+.cv-loc-here {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--c-border-m);
+  border-radius: 18px;
+  font-size: var(--font-size-body);
+  line-height: 1.3;
+  color: var(--c-sub);
+  transition:
+    background var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+.cv-loc-here:active {
+  background: var(--press-bg);
+  color: var(--c-text);
+}
+.cv-loc-here re-icon {
+  flex: none;
+  display: block;
+}
+
+/* 与 .cv-voice-row 同一个处理：行自带的 margin-top 交给外面那层 .api-modal-foot 的 padding */
+.cv-loc-row { margin-top: 0; }
+
+/* 没填地点：发送键压暗，点了也不发（拦在 cvLocSend() 里） */
+.cv-loc-send.is-idle,
+.cv-loc-send.is-idle:active {
+  background: var(--c-surface-2);
+  color: var(--c-hint);
+}
+
+/* ===== 位置详情弹窗 ===== */
+/* 一张明信片：标题条 → 地图 → 地点 → 详细地址 → 时间，整列居中。
+ * 地图与卡上那张是同一份结构，只是放大一档、底色换成灰槽。
+ * 卡片是纵向 flex，每一块都要 flex: none —— 不写的话地图会被压扁 */
+/* 这张图比卡上那张宽得多，路口跟着往中间挪 —— 沿用 30% 会把钉子甩到左边缘去 */
+.cv-lv-map {
+  --cv-map-bg: var(--c-surface-2);
+  --cv-map-x: 42%;
+  --cv-map-y: 62%;
+  position: relative;
+  flex: none;
+  height: 136px;
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--c-surface-2);
+  color: var(--c-text);          /* 路网与钉子都走 currentColor，这里要给它一个准头 */
+}
+/* 弹窗里地方大，钉子跟着放大一档，图标不动 —— 放大的是那枚圆，不是里面的形 */
+.cv-lv-map .cv-loc-pin {
+  width: 34px;
+  height: 34px;
+  box-shadow: 0 0 0 4px var(--cv-map-bg);
+}
+
+.cv-lv-name {
+  flex: none;
+  margin-top: 18px;
+  text-align: center;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--c-text);
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+/* 详细地址是这张明信片上的一句话，直接写在卡上、不套底槽 ——
+ * 套了就成了另一个输入槽的样子，与转账详情里那条留言同一个处理。
+ * 这里不做两行截断：弹窗是专门来看它的，截了就等于没给看 */
+.cv-lv-addr {
+  flex: none;
+  align-self: center;
+  max-width: 100%;
+  margin-top: 8px;
+  text-align: center;
+  font-size: var(--font-size-body);
+  line-height: 1.45;
+  color: var(--c-sub);
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.cv-lv-time,
+.cv-lk-time {
+  flex: none;
+  margin-top: 14px;
+  text-align: center;
+  font-size: var(--label-size);
+  line-height: 1.3;
+  color: var(--c-hint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== 链接卡 ===== */
+/* 与转账卡同一个思路：卡里所有颜色都走 currentColor（气泡的字色），四种组合自动跟着走。
+ * 形态也照那张的两块：上半是站名与正文、下半是地址，靠底色深浅分开，中间不画线 ——
+ * 一张两色的卡本来就断得干净，再压一条线只是多一道横杠。
+ * 站名与正文那两条与位置卡共用，写在「位置卡」那一节里 */
+.cv-bubble.cv-link {
+  display: flex;
+  flex-direction: column;
+  width: 196px;                  /* 与转账卡、位置卡定死同一档：一列卡排下来边缘才是齐的 */
+  padding: 0;                    /* 内边距下放到上下两块自己身上，底色才铺得到边 */
+  overflow: hidden;              /* 下半那条色带要被气泡的圆角裁住，否则会顶出两个直角 */
+  white-space: normal;           /* 气泡基座是 pre-wrap，这张卡里的换行由各块自己管 */
+  cursor: pointer;
+  -webkit-user-select: none;     /* 长按是弹菜单，不该顺手选中里面的字 */
+  user-select: none;
+  transition: transform 0.15s var(--ease);
+}
+
+/* 链接卡片单独颜色，与转账卡、位置卡同值 */
+.cv-row.is-me .cv-bubble.cv-link,
+.cv-row.is-ta .cv-bubble.cv-link {
+  background: var(--c-surface);
+  color: var(--c-text);
+}
+
+/* 按压缩整张卡：这张卡本身就是一颗按钮（开详情），与另外两张卡同一个处理 */
+.cv-bubble.cv-link:active { transform: scale(0.97); }
+
+/* 下边比上边少 1px 是量出来的，不是手误：正文那行的 line-height 在末行底下
+ * 还留着 2.1px 半行距，站名头上只有 1.75px —— 上下写成同一个数，底下就会看着更空 */
+.cv-link-top {
+  padding: 11px 13px 10px;
+}
+
+/* 落款行：左边一枚链子加主机名、右端 LINK 小标，与转账卡那条落款行同一套。
+ * 三样都是同一档小字，直接 center 对齐 —— 那张卡两边字号不同才要 baseline */
+.cv-link-foot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 13px 8px;
+  font-size: var(--label-size);
+  line-height: 1.2;
+}
+
+/* 下半那条色带。铺满整块而不是只画一条线，上下就分开了，中间不必再有横杠。
+ * 仍旧走 currentColor + 伪元素：浅底上压深一档、深底上提亮一档，两个方向都成立 */
+.cv-link-foot::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  opacity: 0.06;
+}
+
+/* 下面三块都必须定位：色带是绝对定位的伪元素，会盖在普通流的文字之上 */
+.cv-link-foot re-icon {
+  position: relative;
+  flex: none;
+  display: block;
+  opacity: 0.3;
+}
+
+/* 主机名长了就截。它是这一行要读的那一样，比两侧都亮 */
+.cv-link-host {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  opacity: 0.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 与转账卡落款那枚 TRANSFER 小标同值：大写、拉开字距、最弱的一档。
+ * letter-spacing 会在最后一个字母后面也加一份，右对齐要补等量负边距抵消 */
+.cv-link-eyebrow {
+  position: relative;
+  flex: none;
+  margin-right: -0.16em;
+  font-weight: var(--label-weight);
+  letter-spacing: 0.16em;
+  opacity: 0.24;                 /* 拉开字距本身就抢眼，压得比主机名低得多才退得回水印 */
+}
+
+/* ===== 链接详情弹窗里那扇浏览器窗 ===== */
+/* 只有详情弹窗用得上，卡上没有。外壳 .cv-lk-win 的尺寸与底色在下面「链接详情弹窗」那节。
+ * 窗顶是地址栏、窗身里一行标题 —— 跟真实网页毫无关系，本站不发请求，
+ * 见 PROMPT/21_聊天会话页.md §14 */
+/* 窗身。走 currentColor + 伪元素：浅底上压深一档、深底上提亮一档，两个方向都成立 */
+.cv-lk-win::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  opacity: 0.05;
+}
+
+/* 窗顶那条工具栏，比窗身再深一档 —— 一样深就分不出「栏」与「页」 */
+.cv-link-chrome {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 13px;
+}
+.cv-link-chrome::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  opacity: 0.06;
+}
+
+/* 三颗窗控点。position: relative 是为了压在上面那层底色之上，下同 */
+.cv-link-dot {
+  position: relative;
+  flex: none;
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.25;
+}
+
+/* 地址栏那颗药丸翻成窗的底色，才浮得出来 —— 与位置卡那枚钉子的白边同一个说法 */
+.cv-link-bar {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 19px;
+  margin-left: 5px;
+  padding: 0 9px;
+  border-radius: 10px;
+  background: var(--cv-win-bg);
+}
+.cv-link-bar re-icon {
+  flex: none;
+  display: block;
+  opacity: 0.4;
+}
+
+/* 药丸里写的是主机名，长了就截 —— 药丸就这么宽，整条地址塞进去谁也读不出 */
+.cv-link-addr {
+  min-width: 0;
+  font-size: var(--row-value-size);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.55;
+}
+
+/* 窗身里只有一行标题，落在内容区的左上角 —— 真的网页也是标题压在正文头上。
+ * 底下留着的那片空是「这一页还有正文」，正文本身在窗外面自己那一块里 */
+.cv-link-page {
+  position: relative;
+  display: block;                /* span 默认是 inline，不写这一行 padding 撑不开，标题会贴到窗边 */
+  padding: 18px 16px 0;
+}
+
+/* 这一行是整扇窗上唯一有内容的地方，压得比地址栏亮。
+ * 最多两行，再长就截断 —— 窗高是定死的，放它一直往下长会顶穿窗底 */
+.cv-link-heading {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.3;
+  opacity: 0.8;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+/* ===== 选链接类型弹窗 ===== */
+/* 居中卡片，卡里是两行选项。行的形态与设置页那种卡槽一致：图标块 + 两行字 + 箭头 */
+.cv-lp-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 20px;
+  background: var(--c-surface);
+  text-align: left;
+  transition: background var(--dur) var(--ease);
+}
+.cv-lp-item + .cv-lp-item { margin-top: 10px; }
+.cv-lp-item:active { background: var(--press-bg); }
+
+.cv-lp-ico {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  background: var(--c-bg);
+  color: var(--c-text);
+}
+
+.cv-lp-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cv-lp-name {
+  font-size: var(--font-size-body);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--c-text);
+}
+
+.cv-lp-sub {
+  font-size: var(--row-value-size);
+  line-height: 1.3;
+  color: var(--c-hint);
+}
+
+.cv-lp-arrow {
+  flex: none;
+  display: block;
+  color: var(--c-hint);
+}
+
+/* 真实链接本期没接：整行压暗，明说这颗按不出东西来。
+ * 仍旧可按 —— 点了要弹那一句，做成 disabled 就连那句都说不出来了 */
+.cv-lp-item.is-off .cv-lp-ico { color: var(--c-hint); }
+.cv-lp-item.is-off .cv-lp-name { color: var(--c-sub); }
+
+/* ===== 写链接弹窗 ===== */
+/* 居中卡片，骨架与写位置那张同一套，本节只写卡里的东西。
+ * 站名、地址、正文各收在一条灰底槽里 —— 与那张的地点 / 详细地址是同一个分法。
+ * 站名与地址这两条都在左边带一枚图标，正文那条不带：它是多行的一段话，
+ * 图标只能顶在第一行的左上角，跟着字往下走不了 */
+.cv-link-name-field,
+.cv-link-url-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: var(--c-surface);
+  color: var(--c-hint);          /* 槽里那枚图标的颜色，输入的字自己另给 */
+}
+.cv-link-url-field { margin-top: 10px; }
+.cv-link-name-field re-icon,
+.cv-link-url-field re-icon {
+  flex: none;
+  display: block;
+}
+
+.cv-link-name-input,
+.cv-link-url-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: inherit;
+  /* 小于 16px 靠 index.html 那条锁缩放的 viewport 兜住，别把它删了 */
+  font-size: 14px;
+  line-height: 24px;
+  color: var(--c-text);
+  -webkit-appearance: none;
+  appearance: none;
+}
+.cv-link-name-input::placeholder,
+.cv-link-url-input::placeholder { color: var(--c-hint); }
+
+.cv-link-text-field {
+  display: flex;
+  margin-top: 10px;
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: var(--c-surface);
+}
+
+/* 正文这一栏比上面两栏高：它收的是一段话，一行高的槽会逼人挤在一条缝里写 */
+.cv-link-text-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  resize: none;
+  font-family: inherit;
+  /* 小于 16px 靠 index.html 那条锁缩放的 viewport 兜住，别把它删了 */
+  font-size: 14px;
+  line-height: 24px;
+  color: var(--c-text);
+  -webkit-appearance: none;
+  appearance: none;
+}
+.cv-link-text-input::placeholder { color: var(--c-hint); }
+
+/* 与 .cv-loc-row 同一个处理：行自带的 margin-top 交给外面那层 .api-modal-foot 的 padding */
+.cv-link-row { margin-top: 0; }
+
+/* 站名或地址空着：发送键压暗，点了也不发（拦在 cvLinkSend() 里） */
+.cv-link-send.is-idle,
+.cv-link-send.is-idle:active {
+  background: var(--c-surface-2);
+  color: var(--c-hint);
+}
+
+/* ===== 链接详情弹窗 ===== */
+/* 标题条 → 浏览器窗 → 站名与地址的小字 → 正文 → 时间。
+ * 窗里各块的样式写在上面「链接详情弹窗里那扇浏览器窗」那节，这里只管外壳。
+ * 卡片是纵向 flex，每一块都要 flex: none，只有正文那块留着长 */
+.cv-lk-win {
+  --cv-win-bg: var(--c-surface-2);
+  position: relative;
+  flex: none;
+  height: 122px;                 /* 刚好收住工具栏与那三条占位，再高就空出一截没人认领的白 */
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--c-surface-2);
+  color: var(--c-text);          /* 窗里各块都走 currentColor，这里要给它一个准头 */
+}
+/* 站名与地址挤在这一行小字里，中间隔一个空格，整条摊开不截断 ——
+ * 弹窗就是专门来看清它的。站名在窗顶那一栏里已经露过一次，这里不再单独占一行大字 */
+.cv-lk-url {
+  flex: none;
+  align-self: center;
+  max-width: 100%;
+  margin-top: 14px;
+  text-align: center;
+  font-size: var(--row-value-size);
+  line-height: 1.4;
+  color: var(--c-hint);
+  /* 地址里没有空格，不许它把卡撑出去。用 anywhere 不用 break-all ——
+   * 前者先在斜杠这类地方断，实在放不下才切字母，不会在末行甩下孤零零两个字符 */
+  overflow-wrap: anywhere;
+}
+
+/* 正文套一条灰底槽、左对齐：它是「打开之后看到的那页」，不是弹窗自己的一句说明。
+ * 长了只让这一块滚，卡片其余各块钉在原处 —— 整张卡跟着长会顶到屏幕外去 */
+.cv-lk-text {
+  flex: 1;
+  min-height: 0;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--c-surface-2);
+  font-size: var(--font-size-body);
+  line-height: 1.55;
+  color: var(--c-sub);
+  white-space: pre-wrap;         /* 正文里的换行由 textContent 带进来，靠它生效 */
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;  /* 滚到头不把滚动链传给背后的消息列表 */
+}
+
+/* ===== 撤回详情弹窗 ===== */
+/* 标题条 → 「这原本是哪一种消息」的小标 → 原文 → 发送与撤回两个时刻。
+ * 卡片是纵向 flex，每一块都要 flex: none，只有原文那块留着长。
+ * 原文套一条灰底槽、左对齐：它是被收起来的那条消息本身，不是弹窗自己的一句说明 ——
+ * 与链接详情里那块正文是同一个分法 */
+.cv-rc-kind {
+  flex: none;
+  align-self: center;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: var(--c-surface-2);
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  line-height: 1.4;
+  color: var(--c-sub);
+}
+
+/* 长了只让这一块滚，卡片其余各块钉在原处 —— 整张卡跟着长会顶到屏幕外去 */
+.cv-rc-body {
+  flex: 1;
+  min-height: 0;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--c-surface-2);
+  overscroll-behavior: contain;  /* 滚到头不把滚动链传给背后的消息列表 */
+}
+
+/* 转账、位置、链接摊出来是好几条，条与条之间隔开；文字与语音只有一条，用不上 */
+.cv-rc-item + .cv-rc-item { margin-top: 12px; }
+
+.cv-rc-label {
+  display: block;
+  margin-bottom: 2px;
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  letter-spacing: 0.06em;
+  line-height: 1.3;
+  color: var(--c-hint);
+}
+
+.cv-rc-value {
+  display: block;
+  font-size: var(--font-size-body);
+  line-height: 1.55;
+  color: var(--c-text);
+  white-space: pre-wrap;         /* 原文里的换行由 textContent 带进来，靠它生效 */
+  word-break: break-word;
+  overflow-wrap: anywhere;       /* 链接那条地址里没有空格，不许它把卡撑出去 */
+}
+
+/* 两个时刻各占一行，换行由 textContent 带进来，靠 pre-line 生效 */
+.cv-rc-time {
+  flex: none;
+  margin-top: 14px;
+  text-align: center;
+  font-size: var(--label-size);
+  line-height: 1.6;
+  white-space: pre-line;
+  color: var(--c-hint);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ===== 夜间模式 ===== */
 /* 暗底上再压一层浅灰会糊成一片，对方那侧换成比页面底更暗的一档 */
 :root[data-theme="dark"] .cv-page {
@@ -1195,4 +2116,26 @@
   .cv-pay-amt { transition: none; }
   .cv-bubble.cv-pay { transition: none; }
   .cv-bubble.cv-pay:active { transform: none; }
+  /* 位置卡与「获取定位」的按压反馈同样直接落位 */
+  .cv-loc-here { transition: none; }
+  .cv-bubble.cv-loc { transition: none; }
+  .cv-bubble.cv-loc:active { transform: none; }
+  /* 链接卡与选类型那两行同理 */
+  .cv-lp-item { transition: none; }
+  .cv-bubble.cv-link { transition: none; }
+  .cv-bubble.cv-link:active { transform: none; }
+  /* 撤回那颗药丸的按压反馈同样直接落位 */
+  .cv-bubble.cv-rc { transition: none; }
+  .cv-bubble.cv-rc:active { transform: none; }
+  /* 引用块与底栏那颗撤销键的按压反馈同样直接落位 */
+  .cv-quote { transition: none; }
+  .cv-qbar-x { transition: color var(--dur) var(--ease); }
+  .cv-quote:active,
+  .cv-qbar-x:active { transform: none; }
+  /* 跳过去之后那圈描边不再明灭，改成直接亮着 ——
+   * 类名本来就只挂 1.2s，到点跟着一起消失，这是「跳到哪儿了」的唯一反馈，不能整个去掉 */
+  .cv-row.is-hit .cv-bubble {
+    animation: none;
+    box-shadow: 0 0 0 3px var(--c-surface-3);
+  }
 }

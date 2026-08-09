@@ -12,10 +12,10 @@
   --field-h: 48px;
   --btn-h: 46px;
 
-  --ct-avatar: 46px;             /* 列表行头像，会话行与联系人行必须同一颗 */
+  --ct-avatar: 44px;             /* 列表行头像，会话行与联系人行必须同一颗 */
   /* 行名比 --page-title-size 小、比 --row-name-size 大，:root 里没有这一档，
    * 本页局部定义一次，聊天页与通讯录页共用 */
-  --ct-row-name-size: 16px;
+  --ct-row-name-size: 14px;
   /* 本页的灰只有这两档：白底上的灰块要浅，深了会压过内容 */
   --ct-fill: var(--c-surface);
   --ct-fill-press: var(--c-surface-2);
@@ -107,17 +107,17 @@
 .ct-hero-avatar {
   flex: none;
   position: relative;            /* 通讯录页的加号角标以它为基准 */
-  box-sizing: content-box;       /* 圈的粗细加在 56 之外，头像本体始终是 56 的正圆 */
-  width: 56px;
-  height: 56px;
+  box-sizing: content-box;       /* 圈的粗细加在 48 之外，头像本体始终是 48 的正圆 */
+  width: 48px;
+  height: 48px;
   padding: 0;
   border-radius: 50%;
   transition: transform 0.15s var(--ease);
 }
 .ct-hero-avatar img {
   display: block;
-  width: 56px;
-  height: 56px;
+  width: 48px;
+  height: 48px;
   border-radius: 50%;
   object-fit: cover;
   background: var(--ct-fill);
@@ -215,13 +215,12 @@
 }
 
 /* ===== 搜索行：聊天页与通讯录页各一条，都常驻、不做折叠 ===== */
-/* 尺寸跟着列表行一起收：44 高、圆角取一半，与 API 页弹窗里的搜索框同一档。
- * 输入字号仍然是 16px —— 小于它 iOS 一聚焦就会放大整页，这条不能动 */
+/* 尺寸跟着列表行一起收：44 高、圆角取一半，与 API 页弹窗里的搜索框同一档 */
 .ct-search {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 44px;
+  height: 42px;
   margin-top: 16px;
   padding: 0 16px;
   border-radius: 22px;
@@ -235,8 +234,8 @@
   background: none;
   padding: 0;
   font-family: inherit;
-  /* 必须 >= 16px，否则 iOS 一聚焦就把整页放大 */
-  font-size: 16px;
+  /* 低于 16px，靠 viewport 的 maximum-scale=1 压住 iOS 聚焦放大 */
+  font-size: 14px;
   color: var(--c-text);
   -webkit-appearance: none;
   appearance: none;
@@ -322,7 +321,7 @@
   transition: transform 0.22s var(--ease);
 }
 /* 折叠用 display 切换而不是高度动画：行数不定，动画只会抖 */
-.ct-group.is-folded .ct-group-chevron { transform: rotate(-90deg); }
+.ct-group.is-folded .ct-group-chevron { transform: rotate(-180deg); }
 .ct-group.is-folded .ct-group-body { display: none; }
 
 /* 一个分组看着是一整块，行与行之间留 1px 透出页面底色 —— 与设置页 / API 页
@@ -339,9 +338,9 @@
   align-items: center;
   gap: 12px;
   width: 100%;
-  /* 66 = 头像 46 + 上下各 10：两者对齐，行高不再有「谁大听谁的」的隐藏规则 */
-  min-height: 66px;
-  padding: 10px 14px;
+  /* 60 = 头像 44 + 上下各 8：两者对齐，行高不再有「谁大听谁的」的隐藏规则 */
+  min-height: 60px;
+  padding: 8px 14px;
   text-align: left;
   border-radius: var(--card-radius-in);
   background: var(--ct-fill);
@@ -395,7 +394,7 @@
 
 .ct-row-sub {
   display: block;
-  margin-top: 4px;
+  margin-top: 3px;
   font-size: var(--row-value-size);
   line-height: 1.3;
   color: var(--c-sub);
