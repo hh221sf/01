@@ -9,6 +9,15 @@ var CT_ICON = 16
 var CT_NAME_DEFAULT = 'Untitled'
 var CT_NO_MSG = '暂无聊天记录'
 var CT_MASK_HINT = '此处填写用户人设'
+var CT_SIGN_EMPTY = '还没有写签名'
+
+// MY SPACE 四项本期都没有页面，只占位
+var CT_ME_ITEMS = [
+  { icon: 'wallet',      name: '我的钱包' },
+  { icon: 'star',        name: '我的收藏' },
+  { icon: 'file-smile', name: '表情' },
+  { icon: 'gallery3',    name: '相册' }
+]
 
 var CT_PANELS = ['chats', 'contacts', 'me']
 var CT_PANEL_META = {
@@ -39,9 +48,10 @@ var _ctQuery = ''                // 通讯录页搜索词
 var _ctFind = ''                 // 加好友弹窗里的 Chat ID
 var _ctFolded = {}               // 收起的分组，键是「列表:分组名」
 var _ctRowId = ''                // 好友弹窗当前那一位
-var _ctMeAvatar = ''             // 我的页头像草稿，点保存才落盘
+var _ctMeAvatar = ''             // 编辑资料页头像草稿，点保存才落盘
 
 var _ctEl = null
+var _ctEditEl = null
 var _ctBodyEl = null
 var _ctTitleEl = null
 var _ctEyebrowEl = null
@@ -59,6 +69,11 @@ var _ctMeAvatarImgEl = null
 var _ctMeIdEl = null
 var _ctMeFoldEl = null
 var _ctMeFoldHeadEl = null
+var _ctMeFaceImgEl = null
+var _ctMeNameEl = null
+var _ctMeCidEl = null
+var _ctMeBioEl = null
+var _ctMeFriendEl = null
 var _ctAddModalEl = null
 var _ctAddInputEl = null
 var _ctAddListEl = null
@@ -91,6 +106,7 @@ function ctNormalizeAccount(raw) {
     nickname: ctStr(raw.nickname),
     chatId: chatId,
     password: ctStr(raw.password),
+    sign: ctStr(raw.sign),                 // 个性签名，注册时没有，改资料才填
     mask: ctStr(raw.mask),
     avatar: pfAvatar(raw.avatar),          // 头像清洗复用档案页那一套
     createdAt: ctNum(raw.createdAt),
@@ -279,8 +295,7 @@ function buildChatMainPage() {
     // 弹窗与 .ct-body 平级：放进滚动区会跟着页面一起滚
     ctAddModalHtml() +
     ctPickModalHtml() +
-    ctRowModalHtml() +
-    ctLogoutModalHtml()
+    ctRowModalHtml()
 
   app.appendChild(el)
 
@@ -307,13 +322,11 @@ function buildChatMainPage() {
   _ctListEls = { chats: el.querySelector('[data-list="chats"]'), contacts: el.querySelector('[data-list="contacts"]') }
   _ctEmptyEls = { chats: el.querySelector('[data-empty="chats"]'), contacts: el.querySelector('[data-empty="contacts"]') }
 
-  _ctMeEls = {}
-  var meInputs = ctNodeList(el.querySelectorAll('[data-me]'))
-  for (var m = 0; m < meInputs.length; m++) _ctMeEls[meInputs[m].getAttribute('data-me')] = meInputs[m]
-  _ctMeAvatarImgEl = el.querySelector('.ct-me-avatar img')
-  _ctMeIdEl = el.querySelector('.ct-me-static-val')
-  _ctMeFoldEl = el.querySelector('.cr-fold')
-  _ctMeFoldHeadEl = el.querySelector('.cr-fold-head')
+  _ctMeFaceImgEl = el.querySelector('.ct-me-face img')
+  _ctMeNameEl = el.querySelector('.ct-me-name')
+  _ctMeCidEl = el.querySelector('.ct-me-cid')
+  _ctMeBioEl = el.querySelector('.ct-me-bio')
+  _ctMeFriendEl = el.querySelector('[data-stat="friends"]')
 
   _ctAddModalEl = el.querySelector('.ct-add-modal')
   _ctAddInputEl = _ctAddModalEl.querySelector('input')
@@ -324,9 +337,36 @@ function buildChatMainPage() {
   _ctPickTipEl = _ctPickModalEl.querySelector('.ct-modal-tip')
   _ctRowModalEl = el.querySelector('.ct-row-modal')
   _ctRowModalBodyEl = _ctRowModalEl.querySelector('.ct-modal-text')
-  _ctLogoutModalEl = el.querySelector('.ct-logout-modal')
 
   ctBindEvents(el)
+
+  // 编辑资料页跟着一起建：ctFillMe() 每次打开都要往里填，晚建一步就得到处判空
+  _ctEditEl = buildMeEditPage(app)
+  return el
+}
+
+function buildMeEditPage(app) {
+  var el = document.createElement('div')
+  el.className = 'ct-page ct-edit-page'    // 借 .ct-page 的变量与滑入，只把层级抬到主页面之上
+  el.setAttribute('aria-hidden', 'true')
+  el.innerHTML = ctMeEditHtml()
+  app.appendChild(el)
+
+  _ctMeEls = {}
+  var meInputs = ctNodeList(el.querySelectorAll('[data-me]'))
+  for (var m = 0; m < meInputs.length; m++) _ctMeEls[meInputs[m].getAttribute('data-me')] = meInputs[m]
+  _ctMeAvatarImgEl = el.querySelector('.ct-me-avatar img')
+  _ctMeIdEl = el.querySelector('.ct-me-static-val')
+  _ctMeFoldEl = el.querySelector('.cr-fold')
+  _ctMeFoldHeadEl = el.querySelector('.cr-fold-head')
+  _ctLogoutModalEl = el.querySelector('.ct-logout-modal')
+
+  el.querySelector('.api-back').addEventListener('click', closeMeEditPage)
+  el.addEventListener('click', function(e) {
+    var act = e.target.closest('[data-act]')
+    if (act) ctHandleAction(act.getAttribute('data-act'))
+  })
+  el.addEventListener('error', ctImgFallback, true)
   return el
 }
 
@@ -410,9 +450,71 @@ function ctContactsPanelHtml() {
          '</section>'
 }
 
-// 字段与折叠块复用注册页的 .cr-field / .cr-fold，这里只换数据属性
+// 一张只读名片：改资料转去 .ct-edit-page，本面板不放任何输入框
 function ctMePanelHtml() {
+  var items = ''
+  for (var i = 0; i < CT_ME_ITEMS.length; i++) items += ctMeItemHtml(CT_ME_ITEMS[i])
+
   return '<section class="ct-panel" data-panel="me" aria-label="我的">' +
+           '<div class="ct-me-top">' +
+             '<div class="ct-me-face"><img src="' + AVATAR_FALLBACK + '" alt=""></div>' +
+             '<div class="ct-me-stats">' +
+               ctMeStatHtml('friends', '好友') +
+               ctMeStatHtml('stars', '收藏') +
+               ctMeStatHtml('posts', '动态') +
+             '</div>' +
+           '</div>' +
+
+           '<div class="ct-me-name"></div>' +
+           '<div class="ct-me-cid"></div>' +
+           '<div class="ct-me-bio"></div>' +
+
+           // 分享主页与下面四项、切换账号一样：本期只排版，不绑任何动作
+           '<div class="ct-me-acts">' +
+             '<button class="ct-me-act is-solid" type="button" data-act="me-edit">编辑资料</button>' +
+             '<span class="ct-me-act is-idle" aria-hidden="true">分享主页</span>' +
+           '</div>' +
+
+           '<div class="api-section-label">My Space</div>' +
+           '<div class="ct-me-list">' + items + '</div>' +
+
+           '<div class="ct-me-switch" aria-hidden="true">切换账号</div>' +
+         '</section>'
+}
+
+// 收藏与动态本期没有数据源，恒为 0，只有好友那一档会跟着通讯录变
+function ctMeStatHtml(key, label) {
+  return '<div class="ct-me-stat">' +
+           '<span class="ct-me-stat-num" data-stat="' + key + '">0</span>' +
+           '<span class="ct-me-stat-key">' + escapeHtml(label) + '</span>' +
+         '</div>'
+}
+
+// 用 <div> 而不是 <button>：四项都还没有页面，右侧的箭头只是形，点不动
+function ctMeItemHtml(item) {
+  return '<div class="ct-me-item">' +
+           '<span class="ct-me-item-ico"><re-icon icon="' + item.icon + '" size="20"></re-icon></span>' +
+           '<span class="ct-me-item-name">' + escapeHtml(item.name) + '</span>' +
+           '<span class="ct-me-item-go"><re-icon icon="angle-right" size="16"></re-icon></span>' +
+         '</div>'
+}
+
+// ===== 编辑资料页 =====
+// 原来那张资料表单整个搬到这里，字段与折叠块仍复用注册页的 .cr-field / .cr-fold
+function ctMeEditHtml() {
+  return '<div class="ct-header">' +
+           '<div class="api-header">' +
+             '<button class="api-back" type="button" aria-label="返回">' +
+               '<re-icon icon="chevron-left" size="20"></re-icon>' +
+             '</button>' +
+             '<div class="api-heading">' +
+               '<h1 class="api-title">编辑资料</h1>' +
+               '<div class="api-subtitle">EDIT PROFILE</div>' +
+             '</div>' +
+           '</div>' +
+         '</div>' +
+
+         '<div class="ct-body scroll-area">' +
            '<div class="ct-me-hero">' +
              '<button class="ct-me-avatar" type="button" data-act="me-avatar" aria-label="更换头像">' +
                '<img src="' + AVATAR_FALLBACK + '" alt="">' +
@@ -422,6 +524,7 @@ function ctMePanelHtml() {
            '<div class="api-section-label">Identity</div>' +
            ctMeFieldHtml('name', '姓名', '你的真实称呼') +
            ctMeFieldHtml('nickname', '昵称', '聊天软件昵称') +
+           ctMeFieldHtml('sign', '签名', '一句话介绍自己') +
 
            '<div class="api-section-label">Credential</div>' +
            '<div class="cr-field">' +
@@ -451,7 +554,10 @@ function ctMePanelHtml() {
              '<button class="api-btn api-btn-primary" type="button" data-act="me-save">保存资料</button>' +
              '<button class="api-btn" type="button" data-act="logout-open">注销账号</button>' +
            '</div>' +
-         '</section>'
+         '</div>' +
+
+         // 注销确认跟着表单走：编辑资料页盖在主页面之上，弹窗留在下面会被挡住
+         ctLogoutModalHtml()
 }
 
 function ctMeFieldHtml(key, label, ph) {
@@ -623,6 +729,7 @@ function ctHandleAction(act) {
   if (act === 'pick-close') { ctClosePickModal(); return }
   if (act === 'row-close') { ctCloseRowModal(); return }
   if (act === 'row-delete') { ctDeleteContact(); return }
+  if (act === 'me-edit') { openMeEditPage(); return }
   if (act === 'me-avatar') { ctPickAvatar(); return }
   if (act === 'me-fold') { ctToggleMeFold(); return }
   if (act === 'me-save') { ctSaveMe(); return }
@@ -1005,10 +1112,11 @@ function ctAddFromChar(charId) {
   ctClearSearch()
   ctCloseAddModal()
   ctClosePickModal()
-  // 不走 ctRenderAll()：我的页可能有没保存的输入，重填会把它冲掉
+  // 不走 ctRenderAll()：编辑资料页可能有没保存的输入，重填会把它冲掉
   ctRenderTabs()
   ctRenderChats()
   ctRenderContacts()
+  ctFillMeCard()
   showToast('已添加「' + ctFace(friend).name + '」')
 }
 
@@ -1046,14 +1154,38 @@ function ctDeleteContact() {
   ctCloseRowModal()
   ctRenderChats()
   ctRenderContacts()
+  ctFillMeCard()
   showToast('已删除「' + ctFace(gone).name + '」')
 }
 
 // ===== 我的 =====
 function ctFillMe() {
+  ctFillMeCard()
+  ctFillMeForm()
+}
+
+// 名片不含输入框，好友数变了随时可以重填，不会冲掉正在编辑的资料
+function ctFillMeCard() {
+  if (!_ctMeNameEl) return
+  _ctMeNameEl.textContent = ctAccountName()
+  _ctMeCidEl.textContent = _ctAccount ? 'Chat ID: ' + _ctAccount.chatId : ''
+
+  var sign = _ctAccount ? ctOneLine(_ctAccount.sign) : ''
+  _ctMeBioEl.textContent = sign || CT_SIGN_EMPTY
+  if (sign) _ctMeBioEl.classList.remove('is-empty')
+  else _ctMeBioEl.classList.add('is-empty')
+
+  _ctMeFaceImgEl.removeAttribute('data-fallback')
+  _ctMeFaceImgEl.src = _ctAccount ? _ctAccount.avatar : AVATAR_FALLBACK
+
+  _ctMeFriendEl.textContent = String(_ctContacts.length)
+}
+
+function ctFillMeForm() {
   if (!_ctAccount) return
   _ctMeEls.name.value = _ctAccount.name
   _ctMeEls.nickname.value = _ctAccount.nickname
+  _ctMeEls.sign.value = _ctAccount.sign
   _ctMeEls.mask.value = _ctAccount.mask
   _ctMeIdEl.textContent = _ctAccount.chatId
 
@@ -1063,6 +1195,37 @@ function ctFillMe() {
 
   _ctMeFoldEl.classList.remove('is-open')
   _ctMeFoldHeadEl.setAttribute('aria-expanded', 'false')
+}
+
+// 每次进页都按账号重填：没保存的修改随着关页作废，与整页复位同一套规则
+function openMeEditPage() {
+  if (!_ctEditEl || !_ctAccount) return
+  ctFillMeForm()
+  _ctEditEl.querySelector('.ct-body').scrollTop = 0
+
+  _ctEditEl.setAttribute('aria-hidden', 'false')
+  void _ctEditEl.offsetHeight               // 同 openChatMainPage：先让关闭态生效再加 show
+  _ctEditEl.classList.add('show')
+}
+
+function closeMeEditPage() {
+  if (!_ctEditEl) return
+  closeAvatarPicker()
+  ctCloseLogoutModal()
+  _ctEditEl.classList.remove('show')
+  _ctEditEl.setAttribute('aria-hidden', 'true')
+}
+
+// 主页面整页关闭 / 与注册页接力时用：直接消失，不播滑出动画
+function ctEditHideNow() {
+  if (!_ctEditEl) return
+  closeAvatarPicker()
+  ctCloseLogoutModal()
+  _ctEditEl.classList.add('is-swap')
+  _ctEditEl.classList.remove('show')
+  void _ctEditEl.offsetHeight
+  _ctEditEl.classList.remove('is-swap')
+  _ctEditEl.setAttribute('aria-hidden', 'true')
 }
 
 function ctToggleMeFold() {
@@ -1097,6 +1260,7 @@ function ctSaveMe() {
     nickname: _ctMeEls.nickname.value,
     chatId: _ctAccount.chatId,               // Chat ID 注册后不可改
     password: _ctAccount.password,
+    sign: _ctMeEls.sign.value,
     mask: _ctMeEls.mask.value,
     avatar: _ctMeAvatar,
     createdAt: _ctAccount.createdAt,
@@ -1109,6 +1273,7 @@ function ctSaveMe() {
 
   _ctAccount = next
   ctRenderHero()
+  ctFillMeCard()                             // 名片在下面那层，返回时要已经是新的
   showToast('已保存')
 }
 
@@ -1183,6 +1348,7 @@ function ctResetView() {
   _ctFolded = {}
   ctClearSearch()
   ctCloseAllModals()
+  ctEditHideNow()
   ctSelectPanel('chats')
 }
 
@@ -1229,6 +1395,7 @@ function closeChatMainPage() {
 
   closeAvatarPicker()                        // 头像弹窗在本页之上，不能留在屏幕上
   ctCloseAllModals()
+  ctEditHideNow()                            // 编辑资料页盖在本页之上，跟着一起撤
 
   // 先把主屏恢复出来再滑出，否则滑出过程中背后是空的
   var home = document.getElementById('home-page')
@@ -1249,6 +1416,7 @@ function ctHideNow() {
 
   closeAvatarPicker()
   ctCloseAllModals()
+  ctEditHideNow()
 
   _ctEl.classList.add('is-swap')
   _ctEl.classList.remove('show')

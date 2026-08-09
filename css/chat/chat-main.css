@@ -424,8 +424,213 @@
   color: var(--c-hint);
 }
 
-/* ===== 我的：资料表单 ===== */
-/* 字段、折叠块直接复用 chat-register.css 的 .cr-field / .cr-fold，这里只写差异 */
+/* ===== 我的：名片 ===== */
+/* 头像在左、三档计数在右，名字与签名在下面独占整行 */
+.ct-me-top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 22px;
+}
+
+.ct-me-face {
+  flex: none;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--ct-fill);
+}
+.ct-me-face img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.ct-me-stats {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+/* 三项等分且不留缝，竖线才落在相邻两项正中间 */
+.ct-me-stat {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: center;
+}
+
+/* 只夹在中间，两头不出线；短一截、按整块（数字 + 文字）垂直居中，
+ * 所以只能是绝对定位的伪元素 —— border-left 会跟着撑满整块高 */
+.ct-me-stat + .ct-me-stat::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1px;
+  height: 20px;
+  margin-top: -10px;
+  background: var(--c-border-m);
+}
+
+.ct-me-stat-num {
+  display: block;
+  font-size: var(--page-title-size);
+  font-weight: var(--title-weight);
+  line-height: 1.2;
+  color: var(--c-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.ct-me-stat-key {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--row-value-size);
+  line-height: 1.3;
+  color: var(--c-sub);
+}
+
+/* 名字与两页的资料头同一档：昵称能很长，一级页大标题那一档会把这一行撑爆 */
+.ct-me-name {
+  margin-top: 18px;
+  font-size: var(--page-title-size);
+  font-weight: var(--title-weight);
+  line-height: 1.2;
+  color: var(--c-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ct-me-cid {
+  margin-top: 5px;
+  font-size: var(--row-name-size);
+  line-height: 1.3;
+  color: var(--c-sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ct-me-bio {
+  margin-top: 10px;
+  font-size: var(--row-name-size);
+  line-height: 1.5;
+  color: var(--c-text);
+}
+.ct-me-bio.is-empty { color: var(--c-hint); }
+
+/* 两颗等宽按钮，只有文字没有图标：圆角收到 --r-md，不做成整页里那种胶囊。
+ * 只有「编辑资料」是活的，取深底白字；「分享主页」压成最弱字色并且点不动 */
+.ct-me-acts {
+  display: flex;
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.ct-me-act {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--btn-h);
+  padding: 0 12px;
+  border-radius: var(--r-md);
+  background: var(--ct-fill);
+  font-size: var(--row-name-size);
+  font-weight: var(--title-weight);
+  color: var(--c-text);
+  white-space: nowrap;
+  transition: background var(--dur) var(--ease);
+}
+.ct-me-act:active { background: var(--ct-fill-press); }
+
+/* 深底那颗不走 --c-accent-dark：这里要的是名片上一眼认出的主按钮，
+ * 中间那档灰在白底上压不住场 */
+.ct-me-act.is-solid {
+  background: var(--c-text);
+  color: var(--c-bg);
+}
+.ct-me-act.is-solid:active { background: var(--c-title); }
+
+.ct-me-act.is-idle {
+  color: var(--c-hint);
+  pointer-events: none;
+}
+
+/* 与列表小节同一套做法：行间留 1px 透出页面底色，首尾收大角 */
+.ct-me-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+/* 四项都还没有页面：做成不可点的行，右侧标「待开发」，不给箭头也不给按压态 */
+.ct-me-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 58px;
+  padding: 8px 18px;
+  border-radius: var(--card-radius-in);
+  background: var(--ct-fill);
+}
+.ct-me-list .ct-me-item:first-child {
+  border-top-left-radius: 24px;
+  border-top-right-radius: 24px;
+}
+.ct-me-list .ct-me-item:last-child {
+  border-bottom-left-radius: 24px;
+  border-bottom-right-radius: 24px;
+}
+
+.ct-me-item-ico {
+  flex: none;
+  display: flex;
+  align-items: center;
+  color: var(--c-text);
+}
+
+.ct-me-item-name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--ct-row-name-size);
+  font-weight: var(--page-title-weight);
+  line-height: 1.3;
+  color: var(--c-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 箭头压成最弱字色：四项本期都没有页面，不能画得像随时能进 */
+.ct-me-item-go {
+  flex: none;
+  display: flex;
+  align-items: center;
+  color: var(--c-hint);
+}
+
+.ct-me-switch {
+  margin-top: 28px;
+  text-align: center;
+  font-size: var(--row-name-size);
+  line-height: 1.3;
+  color: var(--c-hint);
+}
+
+/* ===== 编辑资料页：资料表单 ===== */
+/* 页壳借 .ct-page 的变量、底色与滑入，只把层级抬到主页面之上；
+ * 字段、折叠块直接复用 chat-register.css 的 .cr-field / .cr-fold，这里只写差异 */
+.ct-edit-page { z-index: 11; }
+
+/* 本页没有底栏兜着，底部安全区改由滚动区自己加 */
+.ct-edit-page .ct-body { padding-bottom: calc(24px + var(--sab)); }
+
 .ct-me-hero {
   display: flex;
   justify-content: center;
