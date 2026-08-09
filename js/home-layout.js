@@ -351,12 +351,25 @@ function homeReflowDock(snap, iconId, sourcePage, dockIndex) {
 // ===== 默认布局 =====
 // 第 1 页排成三层：日记 1-2 行整宽 / 拍立得 3-4 行左半 + 四个图标 3-4 行右半 / 聊天示意 5-6 行整宽。
 // 四个图标凑成 2x2 方块贴着拍立得，位置写死不跟 APPS 的顺序走。
+// 第 2 页没有组件，12 个图标从 1 行 1 列起按行铺满前三行。
 // APPS / DOCK_APPS 定义在 home.js，脚本顺序在本文件之后；这里只在运行时（renderHome 之后）读，没问题
 var HOME_DEFAULT_ICON_CELLS = {
-  chat:    { row: 3, col: 3 },
-  profile: { row: 3, col: 4 },
-  world:   { row: 4, col: 3 },
-  memory:  { row: 4, col: 4 }
+  chat:      { page: 1, row: 3, col: 3 },
+  profile:   { page: 1, row: 3, col: 4 },
+  world:     { page: 1, row: 4, col: 3 },
+  memory:    { page: 1, row: 4, col: 4 },
+  tutorial:  { page: 2, row: 1, col: 1 },
+  music:     { page: 2, row: 1, col: 2 },
+  romance:   { page: 2, row: 1, col: 3 },
+  shopping:  { page: 2, row: 1, col: 4 },
+  food:      { page: 2, row: 2, col: 1 },
+  forum:     { page: 2, row: 2, col: 2 },
+  bank:      { page: 2, row: 2, col: 3 },
+  douyin:    { page: 2, row: 2, col: 4 },
+  phone:     { page: 2, row: 3, col: 1 },
+  bookstore: { page: 2, row: 3, col: 2 },
+  game:      { page: 2, row: 3, col: 3 },
+  terminal:  { page: 2, row: 3, col: 4 }
 }
 
 function homeDefaultLayout() {
@@ -364,7 +377,7 @@ function homeDefaultLayout() {
   for (var i = 0; i < APPS.length; i++) {
     var cell = HOME_DEFAULT_ICON_CELLS[APPS[i].id]
     // 表里没写的新 app 不在这里硬塞，交给 homeAdoptMissingApps() 找空位
-    if (cell) layout.page1.push({ id: APPS[i].id, row: cell.row, col: cell.col })
+    if (cell) layout[homeEnsurePage(layout, cell.page)].push({ id: APPS[i].id, row: cell.row, col: cell.col })
   }
   return layout
 }

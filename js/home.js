@@ -8,7 +8,19 @@ var APPS = [
   { id: 'chat',    name: 'Chat',     icon: 'chat-round-line' },
   { id: 'profile', name: '档案',      icon: 'folder-files' },
   { id: 'world',   name: '世界设定',   icon: 'notebook2' },
-  { id: 'memory',  name: '记忆',      icon: 'heart-unlock' }
+  { id: 'memory',  name: '记忆',      icon: 'heart-unlock' },
+  { id: 'tutorial', name: '教程',     icon: 'mortarboard-square' },
+  { id: 'music',    name: '音乐',     icon: 'music-slider' },
+  { id: 'romance',  name: '恋爱日常',  icon: 'hearts' },
+  { id: 'shopping', name: '购物',     icon: 'cart-large4' },
+  { id: 'food',     name: '美食',     icon: 'food-tray' },
+  { id: 'forum',    name: '论坛',     icon: 'city' },
+  { id: 'bank',     name: '曲曲银行',  icon: 'money-wave' },
+  { id: 'douyin',   name: '抖音',     icon: 'vinyl' },
+  { id: 'phone',    name: '手机',     icon: 'mobile' },
+  { id: 'bookstore', name: '书城',    icon: 'book' },
+  { id: 'game',     name: '游戏',     icon: 'cup-star' },
+  { id: 'terminal', name: '终端',     icon: 'terminal-square' }
 ]
 
 var DOCK_APPS = [
