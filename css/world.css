@@ -956,12 +956,12 @@ button.wb-menu-item:active .wb-menu-ico {
   width: 100%;
 }
 
-/* 三选一时主操作独占一行、另两个并排，竖着堆三颗太高 */
+/* 三选一时保存与不保存并排、取消独占一行，竖着堆三颗太高 */
 .wb-leave-btns {
   display: grid;
   grid-template-columns: 1fr 1fr;
 }
-.wb-leave-btns .api-btn-primary { grid-column: 1 / -1; }
+.wb-leave-btns [data-act="leave-cancel"] { grid-column: 1 / -1; }
 
 /* .api-modal-card 是纵向 flex，两个块的外边距不会合并，这里只留一处间距 */
 .wb-newcat-card .api-btn-row { margin-top: 16px; }

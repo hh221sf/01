@@ -82,7 +82,7 @@ function buildChatRegisterPage() {
             '<span class="cr-fold-title">用户面具</span>' +
             '<span class="cr-fold-sub">' + escapeHtml(CR_MASK_HINT) + '</span>' +
           '</span>' +
-          '<span class="cr-fold-chevron"><re-icon icon="chevron-down" size="14"></re-icon></span>' +
+          '<span class="cr-fold-chevron"><re-icon icon="angle-down" size="14"></re-icon></span>' +
         '</button>' +
         '<div class="cr-fold-body">' +
           '<textarea class="cr-area" data-field="mask" rows="5" aria-label="用户面具"' +

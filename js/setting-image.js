@@ -457,7 +457,7 @@ function imgNovelaiPanelHtml() {
            // 折叠状态不进存储：每次进页面都是收起的
            '<button class="api-action img-more" type="button" data-act="toggle-adv" aria-expanded="false">' +
              '<span>可选参数</span>' +
-             '<re-icon icon="chevron-down" size="' + API_ICON_SIZE + '"></re-icon>' +
+             '<re-icon icon="angle-down" size="' + API_ICON_SIZE + '"></re-icon>' +
            '</button>' +
            '<div class="img-adv" hidden>' +
              imgSliderHtml('cfgRescale') +

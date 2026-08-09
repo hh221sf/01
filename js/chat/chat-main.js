@@ -9,7 +9,7 @@ var CT_ICON = 16
 var CT_NAME_DEFAULT = 'Untitled'
 var CT_NO_MSG = '暂无聊天记录'
 var CT_MASK_HINT = '此处填写用户人设'
-var CT_SIGN_EMPTY = '还没有写签名'
+var CT_SIGN_EMPTY = '切换到 幸福滤镜……'
 
 // MY SPACE 四项本期都没有页面，只占位
 var CT_ME_ITEMS = [
@@ -471,8 +471,8 @@ function ctMePanelHtml() {
 
            // 分享主页与下面四项、切换账号一样：本期只排版，不绑任何动作
            '<div class="ct-me-acts">' +
-             '<button class="ct-me-act is-solid" type="button" data-act="me-edit">编辑资料</button>' +
-             '<span class="ct-me-act is-idle" aria-hidden="true">分享主页</span>' +
+             '<button class="ct-me-act is-solid" type="button" data-act="me-edit">Edit Profile</button>' +
+             '<span class="ct-me-act is-idle" aria-hidden="true">View Profile</span>' +
            '</div>' +
 
            '<div class="api-section-label">My Space</div>' +
@@ -542,7 +542,7 @@ function ctMeEditHtml() {
                  '<span class="cr-fold-title">用户面具</span>' +
                  '<span class="cr-fold-sub">' + escapeHtml(CT_MASK_HINT) + '</span>' +
                '</span>' +
-               '<span class="cr-fold-chevron"><re-icon icon="chevron-down" size="14"></re-icon></span>' +
+               '<span class="cr-fold-chevron"><re-icon icon="angle-down" size="14"></re-icon></span>' +
              '</button>' +
              '<div class="cr-fold-body">' +
                '<textarea class="cr-area" data-me="mask" rows="5" aria-label="用户面具"' +

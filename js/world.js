@@ -1122,7 +1122,7 @@ function wbLeaveModalHtml() {
              '</div>' +
              '<div class="wb-confirm-text">直接返回会丢失这些修改。</div>' +
              '<div class="wb-confirm-btns wb-leave-btns">' +
-               '<button class="api-btn api-btn-primary" type="button" data-act="leave-save">保存并返回</button>' +
+               '<button class="api-btn api-btn-primary" type="button" data-act="leave-save">保存</button>' +
                '<button class="api-btn" type="button" data-act="leave-discard">不保存</button>' +
                '<button class="api-btn" type="button" data-act="leave-cancel">取消</button>' +
              '</div>' +
@@ -1470,7 +1470,7 @@ function wbRenderEntries() {
           '</span>' +
           '<button class="wb-switch" type="button" data-etoggle="' + id + '"' +
                  ' aria-pressed="' + (e.enabled ? 'true' : 'false') + '" aria-label="启用这条条目"></button>' +
-          '<span class="wb-entry-chevron"><re-icon icon="chevron-down" size="14"></re-icon></span>' +
+          '<span class="wb-entry-chevron"><re-icon icon="angle-down" size="14"></re-icon></span>' +
         '</div>' +
         '<div class="wb-entry-body">' +
           '<div class="wb-field">' +

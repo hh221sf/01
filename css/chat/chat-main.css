@@ -10,7 +10,7 @@
   --card-bg: var(--c-surface-2);
   --press-bg: var(--c-surface-3);
   --field-h: 48px;
-  --btn-h: 46px;
+  --btn-h: 38px;
 
   --ct-avatar: 44px;             /* 列表行头像，会话行与联系人行必须同一颗 */
   /* 行名比 --page-title-size 小、比 --row-name-size 大，:root 里没有这一档，
@@ -516,9 +516,9 @@
 }
 
 .ct-me-bio {
-  margin-top: 10px;
+  margin-top: 7px;
   font-size: var(--row-name-size);
-  line-height: 1.5;
+  line-height: 1.2;
   color: var(--c-text);
 }
 .ct-me-bio.is-empty { color: var(--c-hint); }
@@ -527,8 +527,8 @@
  * 只有「编辑资料」是活的，取深底白字；「分享主页」压成最弱字色并且点不动 */
 .ct-me-acts {
   display: flex;
-  gap: 12px;
-  margin-top: 20px;
+  gap: 8px;
+  margin-top: 14px;
 }
 
 .ct-me-act {
@@ -539,7 +539,7 @@
   justify-content: center;
   height: var(--btn-h);
   padding: 0 12px;
-  border-radius: var(--r-md);
+  border-radius: var(--r-sm);
   background: var(--ct-fill);
   font-size: var(--row-name-size);
   font-weight: var(--title-weight);

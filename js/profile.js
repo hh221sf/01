@@ -1193,7 +1193,7 @@ function pfConfirmModalHtml() {
              '</div>' +
              '<div class="pf-confirm-text">直接返回会丢失这些修改。</div>' +
              '<div class="pf-confirm-btns pf-leave-btns">' +
-               '<button class="api-btn api-btn-primary" type="button" data-act="confirm-save">保存并返回</button>' +
+               '<button class="api-btn api-btn-primary" type="button" data-act="confirm-save">保存</button>' +
                '<button class="api-btn" type="button" data-act="confirm-discard">不保存</button>' +
                '<button class="api-btn" type="button" data-act="confirm-cancel">取消</button>' +
              '</div>' +
