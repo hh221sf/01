@@ -633,7 +633,11 @@
 /* ===== 编辑资料页：资料表单 ===== */
 /* 页壳借 .ct-page 的变量、底色与滑入，只把层级抬到主页面之上；
  * 字段、折叠块直接复用 chat-register.css 的 .cr-field / .cr-fold，这里只写差异 */
-.ct-edit-page { z-index: 11; }
+/* 输入框高度压回注册页那一档：本页的表单与注册页是同一张表，不跟主页面的 48px 走 */
+.ct-edit-page {
+  z-index: 11;
+  --field-h: 42px;
+}
 
 /* 本页没有底栏兜着，底部安全区改由滚动区自己加 */
 .ct-edit-page .ct-body { padding-bottom: calc(24px + var(--sab)); }
@@ -662,37 +666,13 @@
 }
 .ct-me-avatar:active { transform: scale(0.96); }
 
-/* Chat ID 注册后不可改，做成一行只读值，点一下复制 */
-.ct-me-static {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  height: var(--field-h);
-  padding: 0 16px;
-  text-align: left;
-  border-radius: 24px;
-  background: var(--c-surface-2);
-  transition: background var(--dur) var(--ease);
-}
-.ct-me-static:active { background: var(--press-bg); }
+/* 与注册页同一套配色与字号：页底是白的，输入框往下压一档灰才分得出来 */
+.ct-edit-page .api-field-box { background: var(--c-surface); }
+/* 视口锁了缩放（index.html 的 maximum-scale=1），不会触发 iOS 聚焦放大 */
+.ct-edit-page .api-input { font-size: 14px; }
 
-.ct-me-static-val {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--row-name-size);
-  color: var(--c-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ct-me-static-ico {
-  flex: none;
-  display: flex;
-  align-items: center;
-  color: var(--c-hint);
-}
+/* 复制按钮借 .api-eye 的圆钮外形，但没有按下态，颜色不跟着 aria-pressed 走 */
+.ct-me-copy { color: var(--c-hint); }
 
 /* 两颗按钮各占一行：保存是常用动作，注销要离它远一点 */
 .ct-me-btns { margin-top: 28px; }
@@ -875,10 +855,8 @@
     transition: visibility 0s;
   }
   .ct-group-chevron { transition: none; }
-  .ct-round,
-  .ct-hero-badge { transition: background var(--dur) var(--ease); }
+  .ct-round { transition: background var(--dur) var(--ease); }
   .ct-round:active,
-  .ct-hero-badge:active,
-  .ct-hero-avatar:active,
+  button.ct-hero-avatar:active,
   .ct-me-avatar:active { transform: none; }
 }

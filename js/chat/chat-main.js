@@ -537,13 +537,9 @@ function ctMeEditHtml() {
            ctMeFieldHtml('sign', '签名', '一句话介绍自己') +
 
            '<div class="api-section-label">Credential</div>' +
-           '<div class="cr-field">' +
-             '<div class="cr-field-label">Chat ID</div>' +
-             '<button class="ct-me-static" type="button" data-act="copy-id" aria-label="复制 Chat ID">' +
-               '<span class="ct-me-static-val"></span>' +
-               '<span class="ct-me-static-ico"><re-icon icon="clipboard-add" size="' + CT_ICON + '"></re-icon></span>' +
-             '</button>' +
-           '</div>' +
+           ctMeIdFieldHtml() +
+           '<div class="cr-error" hidden>Chat ID 只能使用英文字母、数字和英文半角符号</div>' +
+           ctMeKeyFieldHtml('password', 'Password', '设置登录密码') +
 
            '<div class="api-section-label">Persona</div>' +
            '<div class="cr-fold">' +
@@ -577,6 +573,37 @@ function ctMeFieldHtml(key, label, ph) {
              '<input class="api-input" type="text" data-me="' + key + '"' +
                    ' aria-label="' + escapeHtml(label) + '" placeholder="' + escapeHtml(ph) + '"' +
                    ' autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">' +
+           '</div>' +
+         '</div>'
+}
+
+// Chat ID 可改，复制按钮挪进输入框右侧，位置与密码的睁眼一致
+function ctMeIdFieldHtml() {
+  return '<div class="cr-field">' +
+           '<div class="cr-field-label">Chat ID</div>' +
+           '<div class="api-field-box">' +
+             '<input class="api-input" type="text" data-me="chatId"' +
+                   ' aria-label="Chat ID" placeholder="cookie_id_01"' +
+                   ' autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">' +
+             '<button class="api-eye ct-me-copy" type="button" data-act="copy-id" aria-label="复制 Chat ID">' +
+               '<re-icon icon="clipboard-add" size="18"></re-icon>' +
+             '</button>' +
+           '</div>' +
+         '</div>'
+}
+
+// 密码框与注册页同一套：遮罩 + 睁眼按钮，由 apiBindEye() 驱动
+function ctMeKeyFieldHtml(key, label, ph) {
+  return '<div class="cr-field">' +
+           '<div class="cr-field-label">' + escapeHtml(label) + '</div>' +
+           '<div class="api-field-box">' +
+             '<input class="api-input is-masked" type="text" data-me="' + key + '"' +
+                   ' aria-label="' + escapeHtml(label) + '" placeholder="' + escapeHtml(ph) + '"' +
+                   ' autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">' +
+             '<button class="api-eye ct-me-eye" type="button" aria-label="显示密码" aria-pressed="false">' +
+               '<re-icon class="api-eye-on" icon="eye" size="18"></re-icon>' +
+               '<re-icon class="api-eye-off" icon="eye-off2" size="18"></re-icon>' +
+             '</button>' +
            '</div>' +
          '</div>'
 }
@@ -1198,14 +1225,26 @@ function ctFillMeForm() {
   _ctMeEls.nickname.value = _ctAccount.nickname
   _ctMeEls.sign.value = _ctAccount.sign
   _ctMeEls.mask.value = _ctAccount.mask
-  _ctMeIdEl.textContent = _ctAccount.chatId
+  _ctMeEls.chatId.value = _ctAccount.chatId
+  _ctMeEls.password.value = _ctAccount.password
 
   _ctMeAvatar = _ctAccount.avatar
   _ctMeAvatarImgEl.removeAttribute('data-fallback')
   _ctMeAvatarImgEl.src = _ctMeAvatar
 
+  // 睁眼、折叠、报错都挂在常驻 DOM 上，不复位的话下次打开还带着上一次的样子
+  _ctMeEyeEl.setAttribute('aria-pressed', 'false')
+  _ctMeEls.password.classList.add('is-masked')
   _ctMeFoldEl.classList.remove('is-open')
   _ctMeFoldHeadEl.setAttribute('aria-expanded', 'false')
+  ctPaintIdError()
+}
+
+// 与注册页同一条规则：合法就完全不显示限制说明
+function ctPaintIdError() {
+  var bad = !crIdValid(_ctMeEls.chatId.value)
+  _ctMeIdErrEl.hidden = !bad
+  _ctMeEls.chatId.setAttribute('aria-invalid', bad ? 'true' : 'false')
 }
 
 // 每次进页都按账号重填：没保存的修改随着关页作废，与整页复位同一套规则
@@ -1266,11 +1305,30 @@ function ctSaveMe() {
     return
   }
 
+  if (!_ctMeEls.chatId.value.trim()) {
+    _ctMeEls.chatId.focus()
+    showToast('请填写 Chat ID')
+    return
+  }
+
+  if (!crIdValid(_ctMeEls.chatId.value)) {
+    ctPaintIdError()
+    _ctMeEls.chatId.focus()
+    showToast('Chat ID 含有不支持的字符')
+    return
+  }
+
+  if (!_ctMeEls.password.value.trim()) {
+    _ctMeEls.password.focus()
+    showToast('请设置密码')
+    return
+  }
+
   var next = ctNormalizeAccount({
     name: _ctMeEls.name.value,
     nickname: _ctMeEls.nickname.value,
-    chatId: _ctAccount.chatId,               // Chat ID 注册后不可改
-    password: _ctAccount.password,
+    chatId: _ctMeEls.chatId.value,
+    password: _ctMeEls.password.value,
     sign: _ctMeEls.sign.value,
     mask: _ctMeEls.mask.value,
     avatar: _ctMeAvatar,
@@ -1289,12 +1347,14 @@ function ctSaveMe() {
 }
 
 function ctCopyChatId() {
-  if (!_ctAccount) return
+  // Chat ID 可改，复制的是框里当前这一版，不是上次保存的那版
+  var id = _ctMeEls.chatId ? _ctMeEls.chatId.value.trim() : ''
+  if (!id) return
   if (!navigator.clipboard || !navigator.clipboard.writeText) {
     showToast('当前浏览器不支持复制')
     return
   }
-  navigator.clipboard.writeText(_ctAccount.chatId).then(function() {
+  navigator.clipboard.writeText(id).then(function() {
     showToast('已复制 Chat ID')
   }, function() {
     showToast('复制失败，请手动选取')
