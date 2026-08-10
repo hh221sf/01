@@ -53,9 +53,15 @@
   <link rel="stylesheet" href="css/chat/chat-register.css?v=1.2.0">
   <!-- chat-main.css 复用 setting-api.css 的顶栏 / 弹窗与 chat-register.css 的字段 / 折叠块，
        必须排在这两个之后 -->
-  <link rel="stylesheet" href="css/chat/chat-main.css?v=1.5.3">
+  <link rel="stylesheet" href="css/chat/chat-main.css?v=1.7.0">
   <!-- chat-room.css 是聊天主页面的下一级，只写自己的差异，必须排在 chat-main.css 之后 -->
-  <link rel="stylesheet" href="css/chat/chat-room.css?v=2.5.0">
+  <link rel="stylesheet" href="css/chat/chat-room.css?v=2.6.1">
+  <!-- chat-wallet.css 同样是下一级：复用 chat-main.css 的页壳与「我的」列表行，
+       必须排在它之后 -->
+  <link rel="stylesheet" href="css/chat/chat-wallet.css?v=1.2.0">
+  <!-- chat-fav.css 同样是下一级：复用 chat-main.css 的页壳、搜索行与空状态，
+       必须排在它之后 -->
+  <link rel="stylesheet" href="css/chat/chat-fav.css?v=1.0.0">
   <!-- beautify.css 复用 settings.css 的顶栏与 setting-api.css 的卡槽 / 按钮，必须排在这两个之后 -->
   <link rel="stylesheet" href="css/beautify.css?v=1.5.0">
   <!-- setting-theme.css 复用 setting-api.css 的外壳 / 卡槽，还要覆盖 home.css 与
@@ -114,10 +120,10 @@
        排在后面会让夜间模式在开屏动画结束后才生效，先闪一下日间 -->
   <script src="js/setting-theme.js?v=1.1.0"></script>
   <!-- home-layout.js 必须排在 home.js 之前：渲染期就要读 homeLayout / WIDGET_SIZE_CELLS -->
-  <script src="js/home-layout.js?v=1.4.0"></script>
+  <script src="js/home-layout.js?v=1.5.0"></script>
   <!-- home-widgets.js 必须排在 home-layout.js 之后：归一化存档时要调 homeWidgetTypeExists() -->
   <script src="js/home-widgets.js?v=1.5.1"></script>
-  <script src="js/home.js?v=1.9.0"></script>
+  <script src="js/home.js?v=1.10.0"></script>
   <!-- home-drag.js 必须排在 home.js 之后：每帧让位后要调 homeRenderDesktop() 重排 -->
   <script src="js/home-drag.js?v=1.0.0"></script>
   <!-- beautify.js 依赖 store.js（开机恢复壁纸 / 图标）和 home.js 的 showToast() /
@@ -143,10 +149,15 @@
   <script src="js/chat/chat-register.js?v=1.2.0"></script>
   <!-- chat-main.js 必须排在 chat-register.js 之后：注册成功后由它接手，
        也要用 profile.js 的 PF_KEY / pfNormalizeList() 读同一份角色数据 -->
-  <script src="js/chat/chat-main.js?v=1.7.2"></script>
+  <script src="js/chat/chat-main.js?v=1.10.0"></script>
   <!-- chat-room.js 必须排在 chat-main.js 之后：会话页要用那边的
        ctFindContact() / ctFace() / ctMyAvatar() / ctRenderChats() 读同一份好友数据 -->
-  <script src="js/chat/chat-room.js?v=2.5.0"></script>
+  <script src="js/chat/chat-room.js?v=2.7.0"></script>
+  <!-- chat-wallet.js 由「我的」页点开，解析期不依赖 chat-main.js，排在它之后只为顺序整齐 -->
+  <script src="js/chat/chat-wallet.js?v=1.2.0"></script>
+  <!-- chat-fav.js 必须排在 chat-room.js 之后：收藏页要用那边的
+       cvNormalizeMsg() / cvSummary() / cvRcRows() 摊开同一份消息快照 -->
+  <script src="js/chat/chat-fav.js?v=1.0.0"></script>
   <script src="js/boot.js?v=1.2.0"></script>
 
   <script src="js/sw-register.js?v=1.0.0"></script>

@@ -11,10 +11,10 @@ var CT_NO_MSG = '暂无聊天记录'
 var CT_MASK_HINT = '此处填写用户人设'
 var CT_SIGN_EMPTY = '切换到 幸福滤镜……'
 
-// MY SPACE 四项本期都没有页面，只占位
+// MY SPACE 四项里只有钱包与收藏有页面，带 act 的那两项才渲染成能点的行
 var CT_ME_ITEMS = [
-  { icon: 'wallet',      name: '我的钱包' },
-  { icon: 'star',        name: '我的收藏' },
+  { icon: 'wallet',      name: '我的钱包', act: 'wallet-open' },
+  { icon: 'star',        name: '我的收藏', act: 'fav-open' },
   { icon: 'file-smile', name: '表情' },
   { icon: 'gallery3',    name: '相册' }
 ]
@@ -66,7 +66,8 @@ var _ctListEls = {}
 var _ctEmptyEls = {}
 var _ctMeEls = {}
 var _ctMeAvatarImgEl = null
-var _ctMeIdEl = null
+var _ctMeEyeEl = null
+var _ctMeIdErrEl = null
 var _ctMeFoldEl = null
 var _ctMeFoldHeadEl = null
 var _ctMeFaceImgEl = null
@@ -74,6 +75,7 @@ var _ctMeNameEl = null
 var _ctMeCidEl = null
 var _ctMeBioEl = null
 var _ctMeFriendEl = null
+var _ctMeStarEl = null
 var _ctAddModalEl = null
 var _ctAddInputEl = null
 var _ctAddListEl = null
@@ -327,6 +329,7 @@ function buildChatMainPage() {
   _ctMeCidEl = el.querySelector('.ct-me-cid')
   _ctMeBioEl = el.querySelector('.ct-me-bio')
   _ctMeFriendEl = el.querySelector('[data-stat="friends"]')
+  _ctMeStarEl = el.querySelector('[data-stat="stars"]')
 
   _ctAddModalEl = el.querySelector('.ct-add-modal')
   _ctAddInputEl = _ctAddModalEl.querySelector('input')
@@ -356,10 +359,14 @@ function buildMeEditPage(app) {
   var meInputs = ctNodeList(el.querySelectorAll('[data-me]'))
   for (var m = 0; m < meInputs.length; m++) _ctMeEls[meInputs[m].getAttribute('data-me')] = meInputs[m]
   _ctMeAvatarImgEl = el.querySelector('.ct-me-avatar img')
-  _ctMeIdEl = el.querySelector('.ct-me-static-val')
+  _ctMeEyeEl = el.querySelector('.ct-me-eye')
+  _ctMeIdErrEl = el.querySelector('.cr-error')
   _ctMeFoldEl = el.querySelector('.cr-fold')
   _ctMeFoldHeadEl = el.querySelector('.cr-fold-head')
   _ctLogoutModalEl = el.querySelector('.ct-logout-modal')
+
+  _ctMeEls.chatId.addEventListener('input', ctPaintIdError)
+  apiBindEye(_ctMeEyeEl, _ctMeEls.password)
 
   el.querySelector('.api-back').addEventListener('click', closeMeEditPage)
   el.addEventListener('click', function(e) {
@@ -490,13 +497,16 @@ function ctMeStatHtml(key, label) {
          '</div>'
 }
 
-// 用 <div> 而不是 <button>：四项都还没有页面，右侧的箭头只是形，点不动
+// 没有页面的那几项仍是 <div>，右侧的箭头只是形、点不动；
+// 带 act 的（钱包）转成 <button>，箭头与按压态跟着变，见 .ct-me-item.is-link
 function ctMeItemHtml(item) {
-  return '<div class="ct-me-item">' +
+  var tag = item.act ? 'button' : 'div'
+  var attrs = item.act ? ' type="button" data-act="' + item.act + '"' : ''
+  return '<' + tag + ' class="ct-me-item' + (item.act ? ' is-link' : '') + '"' + attrs + '>' +
            '<span class="ct-me-item-ico"><re-icon icon="' + item.icon + '" size="20"></re-icon></span>' +
            '<span class="ct-me-item-name">' + escapeHtml(item.name) + '</span>' +
            '<span class="ct-me-item-go"><re-icon icon="angle-right" size="16"></re-icon></span>' +
-         '</div>'
+         '</' + tag + '>'
 }
 
 // ===== 编辑资料页 =====
@@ -730,6 +740,8 @@ function ctHandleAction(act) {
   if (act === 'row-close') { ctCloseRowModal(); return }
   if (act === 'row-delete') { ctDeleteContact(); return }
   if (act === 'me-edit') { openMeEditPage(); return }
+  if (act === 'wallet-open') { openWalletPage(); return }
+  if (act === 'fav-open') { openFavPage(); return }
   if (act === 'me-avatar') { ctPickAvatar(); return }
   if (act === 'me-fold') { ctToggleMeFold(); return }
   if (act === 'me-save') { ctSaveMe(); return }
@@ -1172,13 +1184,12 @@ function ctFillMeCard() {
 
   var sign = _ctAccount ? ctOneLine(_ctAccount.sign) : ''
   _ctMeBioEl.textContent = sign || CT_SIGN_EMPTY
-  if (sign) _ctMeBioEl.classList.remove('is-empty')
-  else _ctMeBioEl.classList.add('is-empty')
 
   _ctMeFaceImgEl.removeAttribute('data-fallback')
   _ctMeFaceImgEl.src = _ctAccount ? _ctAccount.avatar : AVATAR_FALLBACK
 
   _ctMeFriendEl.textContent = String(_ctContacts.length)
+  _ctMeStarEl.textContent = String(cfCount())
 }
 
 function ctFillMeForm() {
@@ -1396,6 +1407,8 @@ function closeChatMainPage() {
   closeAvatarPicker()                        // 头像弹窗在本页之上，不能留在屏幕上
   ctCloseAllModals()
   ctEditHideNow()                            // 编辑资料页盖在本页之上，跟着一起撤
+  cwHideNow()                                // 钱包页同理
+  cfHideNow()                                // 收藏页同理
 
   // 先把主屏恢复出来再滑出，否则滑出过程中背后是空的
   var home = document.getElementById('home-page')
@@ -1417,6 +1430,8 @@ function ctHideNow() {
   closeAvatarPicker()
   ctCloseAllModals()
   ctEditHideNow()
+  cwHideNow()
+  cfHideNow()
 
   _ctEl.classList.add('is-swap')
   _ctEl.classList.remove('show')

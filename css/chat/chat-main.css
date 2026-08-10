@@ -569,16 +569,23 @@
   gap: 1px;
 }
 
-/* 四项都还没有页面：做成不可点的行，右侧标「待开发」，不给箭头也不给按压态 */
+/* 除钱包外的三项还没有页面：做成不可点的行，不给按压态 */
 .ct-me-item {
   display: flex;
   align-items: center;
   gap: 14px;
+  width: 100%;
   min-height: 58px;
   padding: 8px 18px;
+  text-align: left;
   border-radius: var(--card-radius-in);
   background: var(--ct-fill);
 }
+
+/* 钱包已经有页面了：这一项是 <button>，箭头转回次级字色并补上按压态 */
+.ct-me-item.is-link { transition: background var(--dur) var(--ease); }
+.ct-me-item.is-link:active { background: var(--ct-fill-press); }
+.ct-me-item.is-link .ct-me-item-go { color: var(--c-sub); }
 .ct-me-list .ct-me-item:first-child {
   border-top-left-radius: 24px;
   border-top-right-radius: 24px;
