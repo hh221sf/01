@@ -290,6 +290,10 @@ function openApp(appId) {
     openBeautyPage()              // beautify.js 提供
     return
   }
+  if (appId === 'music') {
+    openMusicPage()               // music.js 提供
+    return
+  }
 
   showDevBanner(app.name)
 }
