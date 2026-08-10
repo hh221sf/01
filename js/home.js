@@ -18,9 +18,13 @@ var APPS = [
   { id: 'bank',     name: '曲曲银行',  icon: 'money-wave' },
   { id: 'douyin',   name: '抖音',     icon: 'vinyl' },
   { id: 'phone',    name: '手机',     icon: 'mobile' },
-  { id: 'bookstore', name: '书城',    icon: 'book' },
+  { id: 'bookstore', name: '书城',    icon: 'palette' },
   { id: 'game',     name: '游戏',     icon: 'cup-star' },
-  { id: 'terminal', name: '终端',     icon: 'terminal-square' }
+  { id: 'terminal', name: '终端',     icon: 'server2' },
+  { id: 'preset',    name: '预设',    icon: 'presentation-play' },
+  { id: 'weibo',     name: '微博',    icon: 'panorama' },
+  { id: 'companion', name: '陪伴',    icon: 'wineglass' },
+  { id: 'track',     name: '轨迹',    icon: 'reel' }
 ]
 
 var DOCK_APPS = [
