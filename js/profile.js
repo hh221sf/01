@@ -99,6 +99,10 @@ var _pfDelSecEl = null           // PROFILE 分页底部的 MANAGE 区块，新�
 var _pfDelModalEl = null
 var _pfDelNameEl = null
 var _pfConfirmEl = null
+var _pfPickModalEl = null        // 编辑页选分组弹窗，与列表页那个筛选弹窗是两码事
+var _pfPickListEl = null
+var _pfGroupDelName = ''         // 正在二次确认的分组名，空串表示没有
+var _pfGroupDelTimer = null
 
 // ===== 数据归一化 =====
 // 存储是用户可以随手改的，读回来的东西一律不能信
@@ -1020,10 +1024,10 @@ function buildProfileDetail() {
 
       // 左小右大：左边是标识块，右边直接就是输入框 —— 不要再往里套一层白底
       '<div class="pf-quick">' +
-        '<div class="pf-quick-left">' +
+        '<button class="pf-quick-left" type="button" data-act="group-pick" aria-label="选择分组">' +
           '<re-icon icon="folder" size="18"></re-icon>' +
           '<span>分组</span>' +
-        '</div>' +
+        '</button>' +
         '<div class="pf-quick-right">' +
           '<input class="pf-quick-input" type="text" placeholder="' + PF_GROUP_DEFAULT + '"' +
                 ' aria-label="分组" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">' +
@@ -1075,6 +1079,7 @@ function buildProfileDetail() {
       '</section>' +
     '</div>' +
 
+    pfGroupPickModalHtml() +
     pfGenderModalHtml() +
     pfDelModalHtml() +
     pfConfirmModalHtml()
@@ -1097,6 +1102,8 @@ function buildProfileDetail() {
   _pfDelModalEl = el.querySelector('.pf-del-modal')
   _pfDelNameEl = el.querySelector('.pf-del-name')
   _pfConfirmEl = el.querySelector('.pf-confirm-modal')
+  _pfPickModalEl = el.querySelector('.pf-grouppick-modal')
+  _pfPickListEl = el.querySelector('.pf-grouppick-modal .api-modal-list')
 
   _pfPanelEls = {
     profile: el.querySelector('[data-pfpanel="profile"]'),
@@ -1201,6 +1208,23 @@ function pfConfirmModalHtml() {
          '</div>'
 }
 
+// 编辑页选分组：点行回填输入框，行右侧的垃圾桶就地删分组
+function pfGroupPickModalHtml() {
+  return '<div class="api-modal pf-grouppick-modal" hidden>' +
+           '<div class="api-modal-scrim" data-act="grouppick-close"></div>' +
+           '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="选择分组">' +
+             '<div class="api-modal-head">' +
+               '<h2 class="api-modal-title">选择分组</h2>' +
+               '<div class="api-modal-eyebrow">SELECT GROUP</div>' +
+             '</div>' +
+             '<div class="api-modal-list scroll-area"></div>' +
+             '<div class="api-modal-foot">' +
+               '<button class="api-btn" type="button" data-act="grouppick-close">取消</button>' +
+             '</div>' +
+           '</div>' +
+         '</div>'
+}
+
 function pfGenderModalHtml() {
   return '<div class="api-modal pf-gender-modal" hidden>' +
            '<div class="api-modal-scrim" data-act="gender-close"></div>' +
@@ -1228,6 +1252,13 @@ function pfBindDetailEvents(el) {
 
     var opt = e.target.closest('[data-gender]')
     if (opt) { pfSelectGender(opt.getAttribute('data-gender')); return }
+
+    // 删除钮和选择行是同一行里的两块，先判删除
+    var gdel = e.target.closest('[data-groupdel]')
+    if (gdel) { pfTapGroupDel(gdel.getAttribute('data-groupdel')); return }
+
+    var gpick = e.target.closest('[data-grouppick]')
+    if (gpick) { pfPickGroup(gpick.getAttribute('data-grouppick')); return }
 
     var act = e.target.closest('[data-act]')
     if (act) pfHandleDetailAction(act.getAttribute('data-act'))
@@ -1261,6 +1292,8 @@ function pfHandleDetailAction(act) {
   if (act === 'done') { pfSaveDraft(true); return }
   if (act === 'export') { pfExportCard(); return }
   if (act === 'avatar') { pfPickAvatar(); return }
+  if (act === 'group-pick') { pfOpenGroupPick(); return }
+  if (act === 'grouppick-close') { pfCloseGroupPick(); return }
   if (act === 'pick-gender') { pfOpenGenderModal(); return }
   if (act === 'gender-close') { pfCloseGenderModal(); return }
   if (act === 'del-open') { pfOpenDelModal(); return }
@@ -1290,7 +1323,8 @@ function pfOpenDetail(mode, arg) {
   }
 
   _pfPanel = 'profile'                // 默认进 PROFILE
-  pfCloseGenderModal()                // 上次留下的弹窗不能带进新一次打开
+  pfCloseGroupPick()                  // 上次留下的弹窗不能带进新一次打开
+  pfCloseGenderModal()
   pfCloseDelModal()
   pfCloseConfirm()
   pfFillDetail()
@@ -1328,6 +1362,7 @@ function pfBackFromDetail() {
 // 关闭 = 丢弃本次草稿：新建的不落地，编辑的不覆盖已保存数据
 function pfCloseDetail() {
   if (!_pfDetailEl) return
+  pfCloseGroupPick()
   pfCloseGenderModal()
   pfCloseDelModal()
   pfCloseConfirm()
@@ -1366,6 +1401,135 @@ function pfCloseConfirm() {
   if (!_pfConfirmEl) return
   _pfConfirmEl.classList.remove('show')
   _pfConfirmEl.hidden = true
+}
+
+// ===== 编辑页选分组 =====
+// 列表页那个弹窗改的是筛选条件，这个改的是草稿本身，两边不共用
+function pfOpenGroupPick() {
+  if (!_pfPickModalEl || !_pfDraft) return
+  pfClearGroupDel()
+  pfRenderGroupPick()
+  _pfPickListEl.scrollTop = 0
+  _pfPickModalEl.hidden = false
+  // 强制同步重排，让关闭态先生效再加 show，否则没有淡入 / 缩放动画
+  void _pfPickModalEl.offsetHeight
+  _pfPickModalEl.classList.add('show')
+}
+
+function pfCloseGroupPick() {
+  if (!_pfPickModalEl) return
+  pfClearGroupDel()
+  _pfPickModalEl.classList.remove('show')
+  _pfPickModalEl.hidden = true
+}
+
+function pfRenderGroupPick() {
+  if (!_pfPickListEl) return
+  var cur = _pfGroupInputEl ? _pfGroupInputEl.value.trim() : ''
+  var groups = pfGroups()
+  var html = ''
+  for (var i = 0; i < groups.length; i++) {
+    var isDef = groups[i] === PF_GROUP_DEFAULT
+    // 留空等于 DEFAULT，所以空输入框要让 DEFAULT 那行亮着
+    var on = isDef ? (!cur || cur === PF_GROUP_DEFAULT) : cur === groups[i]
+    html += pfGroupPickRowHtml(groups[i], on, !isDef)
+  }
+  _pfPickListEl.innerHTML = html
+}
+
+// canDel = false 的是 DEFAULT：它是「没有分组」本身，删不掉
+function pfGroupPickRowHtml(name, selected, canDel) {
+  var v = escapeHtml(name)
+  var arm = _pfGroupDelName === name
+  return '<div class="pf-grouppick' + (arm ? ' is-confirming' : '') + '">' +
+           '<button class="api-model pf-grouppick-main' + (selected ? ' is-selected' : '') +
+                  (canDel ? '' : ' is-wide') + '" type="button" data-grouppick="' + v + '">' +
+             '<span class="api-model-name">' + v + '</span>' +
+             '<span class="api-model-check"><re-icon icon="check" size="' + PF_ICON_SIZE + '"></re-icon></span>' +
+           '</button>' +
+           (canDel
+             ? '<button class="pf-grouppick-side" type="button" data-groupdel="' + v + '" aria-label="删除分组">' +
+                 (arm ? '删除' : '<re-icon icon="trash6" size="' + PF_ICON_SIZE + '"></re-icon>') +
+               '</button>'
+             : '') +
+         '</div>'
+}
+
+function pfPickGroup(name) {
+  if (!_pfDraft) return
+  _pfDraft.group = name === PF_GROUP_DEFAULT ? '' : name
+  _pfGroupInputEl.value = _pfDraft.group
+  pfPaintSummary()
+  pfCloseGroupPick()
+}
+
+// 两段式确认：与 API 页删预设同一套手势，不用原生 confirm()
+function pfTapGroupDel(name) {
+  if (_pfGroupDelName !== name) { pfArmGroupDel(name); return }
+  pfClearGroupDel()
+  pfDeleteGroup(name)
+}
+
+function pfArmGroupDel(name) {
+  pfClearGroupDel()
+  _pfGroupDelName = name
+  pfRenderGroupPick()
+  _pfGroupDelTimer = setTimeout(function() {
+    _pfGroupDelTimer = null
+    _pfGroupDelName = ''
+    pfRenderGroupPick()
+  }, 3000)
+}
+
+function pfClearGroupDel() {
+  if (_pfGroupDelTimer !== null) {
+    clearTimeout(_pfGroupDelTimer)
+    _pfGroupDelTimer = null
+  }
+  _pfGroupDelName = ''
+}
+
+// 删分组立即落盘：分组本身不入库，清空这一组角色身上的名字它就没了。
+// 改的是草稿之外的数据，不能等 DONE
+function pfDeleteGroup(name) {
+  var next = []
+  var hit = false
+  for (var i = 0; i < _pfChars.length; i++) {
+    var c = _pfChars[i]
+    if (pfGroupOf(c) !== name) { next.push(c); continue }
+    hit = true
+    var copy = pfNormalizeChar(c)
+    copy.group = ''
+    next.push(copy)
+  }
+
+  if (hit) {
+    if (!pfPersist(next)) {
+      showToast('删除失败，浏览器不允许本地存储')
+      return
+    }
+    _pfChars = next
+  }
+
+  // 正在编辑的这个角色也在这一组：输入框退回空，也就是 DEFAULT
+  var cur = _pfGroupInputEl.value.trim() || PF_GROUP_DEFAULT
+  if (cur === name) {
+    _pfDraft.group = ''
+    _pfGroupInputEl.value = ''
+    pfPaintSummary()
+    // 存储里这个角色的分组刚被清掉，基线跟着走，返回时才不会误报「未保存修改」
+    var saved = _pfMode === 'edit' ? pfFind(_pfDraft.id) : null
+    if (saved) _pfClean = pfSnapshot(saved)
+  }
+
+  // 列表页的 folder 标签指着一个不存在的分组，退回第一个标签
+  if (_pfTab === 'group' && _pfGroup === name) {
+    _pfTab = 'special'
+    _pfGroup = ''
+  }
+  pfRenderAll()
+  pfRenderGroupPick()
+  showToast('已删除分组「' + name + '」')
 }
 
 // ===== 回填页面 =====

@@ -89,6 +89,10 @@ var _wbBindRows = []
 var _wbBindPick = []             // 绑定弹窗里的临时选择，点「确定」才写进草稿
 var _wbDelModalEl = null
 var _wbLeaveModalEl = null
+var _wbPickModalEl = null        // 编辑页选分类弹窗，与列表页那个筛选弹窗是两码事
+var _wbPickListEl = null
+var _wbCatDelName = ''           // 正在二次确认的分类名，空串表示没有
+var _wbCatDelTimer = null
 
 // ===== 数据归一化 =====
 // 存储是用户可以随手改的，读回来的东西一律不能信
@@ -923,10 +927,10 @@ function buildWorldDetail() {
 
       // 左小右大：左边是标识块，右边直接就是输入框 —— 不要再往里套一层白底
       '<div class="wb-quick">' +
-        '<div class="wb-quick-left">' +
+        '<button class="wb-quick-left" type="button" data-act="cat-pick" aria-label="选择分类">' +
           '<re-icon icon="folder" size="18"></re-icon>' +
           '<span>分类</span>' +
-        '</div>' +
+        '</button>' +
         '<div class="wb-quick-right">' +
           '<input class="wb-quick-input" type="text" placeholder="' + WB_CAT_DEFAULT + '"' +
                 ' aria-label="分类" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">' +
@@ -996,6 +1000,7 @@ function buildWorldDetail() {
       '</section>' +
     '</div>' +
 
+    wbCatPickModalHtml() +
     wbBindModalHtml() +
     wbDelModalHtml() +
     wbLeaveModalHtml()
@@ -1016,6 +1021,8 @@ function buildWorldDetail() {
   _wbBindEmptyEl = el.querySelector('.wb-bind-modal .api-modal-empty')
   _wbDelModalEl = el.querySelector('.wb-del-modal')
   _wbLeaveModalEl = el.querySelector('.wb-leave-modal')
+  _wbPickModalEl = el.querySelector('.wb-catpick-modal')
+  _wbPickListEl = el.querySelector('.wb-catpick-modal .api-modal-list')
 
   _wbPanelEls = {
     overview: el.querySelector('[data-wbpanel="overview"]'),
@@ -1073,6 +1080,23 @@ function wbScopeOptHtml(id, name, sub) {
            '</span>' +
            '<span class="api-model-check"><re-icon icon="check" size="' + WB_ICON_SIZE + '"></re-icon></span>' +
          '</button>'
+}
+
+// 编辑页选分类：点行回填输入框，行右侧的垃圾桶就地删分类
+function wbCatPickModalHtml() {
+  return '<div class="api-modal wb-catpick-modal" hidden>' +
+           '<div class="api-modal-scrim" data-act="catpick-close"></div>' +
+           '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="选择分类">' +
+             '<div class="api-modal-head">' +
+               '<h2 class="api-modal-title">选择分类</h2>' +
+               '<div class="api-modal-eyebrow">SELECT CATEGORY</div>' +
+             '</div>' +
+             '<div class="api-modal-list scroll-area"></div>' +
+             '<div class="api-modal-foot">' +
+               '<button class="api-btn" type="button" data-act="catpick-close">取消</button>' +
+             '</div>' +
+           '</div>' +
+         '</div>'
 }
 
 // 多选：点行只切勾，改动落到临时数组，点「确定」才写进草稿
@@ -1155,6 +1179,13 @@ function wbBindDetailEvents(el) {
     var bind = e.target.closest('[data-bindid]')
     if (bind) { wbToggleBind(bind.getAttribute('data-bindid')); return }
 
+    // 删除钮和选择行是同一行里的两块，先判删除
+    var cdel = e.target.closest('[data-catdel]')
+    if (cdel) { wbTapCatDel(cdel.getAttribute('data-catdel')); return }
+
+    var cpick = e.target.closest('[data-catpick]')
+    if (cpick) { wbPickCat(cpick.getAttribute('data-catpick')); return }
+
     var tab = e.target.closest('[data-wbtab]')
     if (tab) { wbSelectPanel(tab.getAttribute('data-wbtab')); return }
 
@@ -1212,6 +1243,8 @@ function wbBindField(key, input) {
 function wbHandleDetailAction(act) {
   if (act === 'done') { wbSaveDraft(); return }
   if (act === 'add-entry') { wbAddEntry(); return }
+  if (act === 'cat-pick') { wbOpenCatPick(); return }
+  if (act === 'catpick-close') { wbCloseCatPick(); return }
   if (act === 'bind-open') { wbOpenBindModal(); return }
   if (act === 'bind-cancel') { wbCloseBindModal(); return }
   if (act === 'bind-ok') { wbCommitBind(); return }
@@ -1243,7 +1276,8 @@ function wbOpenDetail(mode, arg) {
 
   _wbOpenEntry = ''
   wbSyncChars()                       // 绑定角色名可能在档案页被改过
-  wbCloseBindModal()                  // 上次留下的弹窗不能带进新一次打开
+  wbCloseCatPick()                    // 上次留下的弹窗不能带进新一次打开
+  wbCloseBindModal()
   wbCloseDelModal()
   wbCloseLeaveModal()
   wbFillDetail()
@@ -1262,6 +1296,7 @@ function wbOpenDetail(mode, arg) {
 // 关闭 = 丢弃本次草稿：新建的不落地，编辑的不覆盖已保存数据
 function wbCloseDetail() {
   if (!_wbDetailEl) return
+  wbCloseCatPick()
   wbCloseBindModal()
   wbCloseDelModal()
   wbCloseLeaveModal()
@@ -1421,6 +1456,142 @@ function wbCloseBindModal() {
   _wbBindPick = []
   _wbBindModalEl.classList.remove('show')
   _wbBindModalEl.hidden = true
+}
+
+// ===== 编辑页选分类 =====
+// 列表页那个弹窗改的是筛选条件，这个改的是草稿本身，两边不共用
+function wbOpenCatPick() {
+  if (!_wbPickModalEl || !_wbDraft) return
+  wbClearCatDel()
+  wbRenderCatPick()
+  _wbPickListEl.scrollTop = 0
+  _wbPickModalEl.hidden = false
+  // 强制同步重排，让关闭态先生效再加 show，否则没有淡入 / 缩放动画
+  void _wbPickModalEl.offsetHeight
+  _wbPickModalEl.classList.add('show')
+}
+
+function wbCloseCatPick() {
+  if (!_wbPickModalEl) return
+  wbClearCatDel()
+  _wbPickModalEl.classList.remove('show')
+  _wbPickModalEl.hidden = true
+}
+
+function wbRenderCatPick() {
+  if (!_wbPickListEl) return
+  var cur = _wbQuickInputEl ? _wbQuickInputEl.value.trim() : ''
+  var cats = wbCategories()
+  var html = ''
+  for (var i = 0; i < cats.length; i++) {
+    var isDef = cats[i] === WB_CAT_DEFAULT
+    // 留空等于 DEFAULT，所以空输入框要让 DEFAULT 那行亮着
+    var on = isDef ? (!cur || cur === WB_CAT_DEFAULT) : cur === cats[i]
+    html += wbCatPickRowHtml(cats[i], on, !isDef)
+  }
+  _wbPickListEl.innerHTML = html
+}
+
+// canDel = false 的是 DEFAULT：它是「没有分类」本身，删不掉
+function wbCatPickRowHtml(name, selected, canDel) {
+  var v = escapeHtml(name)
+  var arm = _wbCatDelName === name
+  return '<div class="wb-catpick' + (arm ? ' is-confirming' : '') + '">' +
+           '<button class="api-model wb-catpick-main' + (selected ? ' is-selected' : '') +
+                  (canDel ? '' : ' is-wide') + '" type="button" data-catpick="' + v + '">' +
+             '<span class="api-model-name">' + v + '</span>' +
+             '<span class="api-model-check"><re-icon icon="check" size="' + WB_ICON_SIZE + '"></re-icon></span>' +
+           '</button>' +
+           (canDel
+             ? '<button class="wb-catpick-side" type="button" data-catdel="' + v + '" aria-label="删除分类">' +
+                 (arm ? '删除' : '<re-icon icon="trash6" size="' + WB_ICON_SIZE + '"></re-icon>') +
+               '</button>'
+             : '') +
+         '</div>'
+}
+
+function wbPickCat(name) {
+  if (!_wbDraft) return
+  _wbDraft.category = name === WB_CAT_DEFAULT ? '' : name
+  _wbQuickInputEl.value = _wbDraft.category
+  wbCloseCatPick()
+}
+
+// 两段式确认：与 API 页删预设同一套手势，不用原生 confirm()
+function wbTapCatDel(name) {
+  if (_wbCatDelName !== name) { wbArmCatDel(name); return }
+  wbClearCatDel()
+  wbDeleteCat(name)
+}
+
+function wbArmCatDel(name) {
+  wbClearCatDel()
+  _wbCatDelName = name
+  wbRenderCatPick()
+  _wbCatDelTimer = setTimeout(function() {
+    _wbCatDelTimer = null
+    _wbCatDelName = ''
+    wbRenderCatPick()
+  }, 3000)
+}
+
+function wbClearCatDel() {
+  if (_wbCatDelTimer !== null) {
+    clearTimeout(_wbCatDelTimer)
+    _wbCatDelTimer = null
+  }
+  _wbCatDelName = ''
+}
+
+// 删分类立即落盘：这一分类下的书要退回 DEFAULT，改的是草稿之外的数据，不能等 DONE。
+// 先摘分类库再清书上的名字 —— 万一后一步写失败，wbCategories() 还能从书上把它推导回来
+function wbDeleteCat(name) {
+  var oldCats = _wbCats
+  var cats = []
+  for (var k = 0; k < oldCats.length; k++) {
+    if (oldCats[k] !== name) cats.push(oldCats[k])
+  }
+  if (cats.length !== oldCats.length) {
+    _wbCats = cats
+    if (!storeSet(WB_KEY_CATS, _wbCats)) {
+      _wbCats = oldCats
+      showToast('删除失败，浏览器不允许本地存储')
+      return
+    }
+  }
+
+  var books = []
+  var hit = false
+  for (var i = 0; i < _wbBooks.length; i++) {
+    var b = _wbBooks[i]
+    if (wbCatOf(b) !== name) { books.push(b); continue }
+    hit = true
+    var copy = wbNormalizeBook(b)
+    copy.category = ''
+    books.push(copy)
+  }
+  if (hit) {
+    if (!wbPersistBooks(books)) {
+      showToast('删除失败，浏览器不允许本地存储')
+      return
+    }
+    _wbBooks = books
+  }
+
+  // 正在编辑的这本也在这个分类下：输入框退回空，也就是 DEFAULT
+  var cur = _wbQuickInputEl.value.trim() || WB_CAT_DEFAULT
+  if (cur === name) {
+    _wbDraft.category = ''
+    _wbQuickInputEl.value = ''
+    // 存储里这本书的分类刚被清掉，基线跟着走，返回时才不会误报「未保存修改」
+    var saved = _wbMode === 'edit' ? wbFind(_wbDraft.id) : null
+    if (saved) _wbClean = wbSnapshot(saved)
+  }
+
+  if (_wbCat === name) _wbCat = ''     // 列表页的筛选指着一个不存在的分类
+  wbRenderAll()
+  wbRenderCatPick()
+  showToast('已删除分类「' + name + '」')
 }
 
 // ===== 条目手风琴 =====

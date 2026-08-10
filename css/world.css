@@ -633,6 +633,7 @@ button.wb-menu-item:active .wb-menu-ico {
   font-size: var(--row-value-size);
   color: var(--c-sub);
 }
+.wb-quick-left:active { background: var(--press-bg); }
 .wb-quick-left re-icon { color: var(--c-accent-dark); }
 
 /* 输入框直接就是这个块本身，里面不要再套一层白底 */
@@ -965,6 +966,47 @@ button.wb-menu-item:active .wb-menu-ico {
 
 /* .api-modal-card 是纵向 flex，两个块的外边距不会合并，这里只留一处间距 */
 .wb-newcat-card .api-btn-row { margin-top: 16px; }
+
+/* ===== 编辑页选分类：一行左右两块，与 API 页的预设行同构 ===== */
+.wb-catpick {
+  display: flex;
+  align-items: stretch;
+  gap: var(--card-gap);
+}
+/* .api-model 自带 width:100%，不清掉会把删除钮挤出行外 */
+.wb-catpick-main {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+.wb-catpick:first-child .wb-catpick-main { border-top-left-radius: var(--card-radius); }
+.wb-catpick:last-child .wb-catpick-main { border-bottom-left-radius: var(--card-radius); }
+.wb-catpick:first-child .wb-catpick-side { border-top-right-radius: var(--card-radius); }
+.wb-catpick:last-child .wb-catpick-side { border-bottom-right-radius: var(--card-radius); }
+/* 没有删除钮的 DEFAULT 行，右侧外角由主块自己收 */
+.wb-catpick:first-child .wb-catpick-main.is-wide { border-top-right-radius: var(--card-radius); }
+.wb-catpick:last-child .wb-catpick-main.is-wide { border-bottom-right-radius: var(--card-radius); }
+
+.wb-catpick-side {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 52px;
+  padding: 0 12px;
+  background: var(--card-bg);
+  border-radius: var(--card-radius-in);
+  color: var(--c-hint);
+  font-size: var(--row-value-size);
+  white-space: nowrap;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.wb-catpick-side:active { background: var(--press-bg); }
+/* 二次确认态：全站严格灰阶，只靠文案和深浅区分，不用红色 */
+.wb-catpick.is-confirming .wb-catpick-side {
+  background: var(--c-accent-dark);
+  color: var(--c-bg);
+}
 
 /* 减弱动态效果：取消横向位移与按压缩放，折叠与弹窗直接显示 / 隐藏 */
 @media (prefers-reduced-motion: reduce) {
