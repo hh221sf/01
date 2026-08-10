@@ -106,13 +106,12 @@
 /* padding 必须清零：<button> 自带内边距，不清会把里面的头像压成椭圆 */
 .ct-hero-avatar {
   flex: none;
-  position: relative;            /* 通讯录页的加号角标以它为基准 */
+  position: relative;
   box-sizing: content-box;       /* 圈的粗细加在 48 之外，头像本体始终是 48 的正圆 */
   width: 48px;
   height: 48px;
   padding: 0;
   border-radius: 50%;
-  transition: transform 0.15s var(--ease);
 }
 .ct-hero-avatar img {
   display: block;
@@ -122,7 +121,9 @@
   object-fit: cover;
   background: var(--ct-fill);
 }
-.ct-hero-avatar:active { transform: scale(0.96); }
+/* 按压反馈只给聊天页那颗 <button>：通讯录页的头像是 <div>，不接任何点击 */
+button.ct-hero-avatar { transition: transform 0.15s var(--ease); }
+button.ct-hero-avatar:active { transform: scale(0.96); }
 
 .ct-hero-text {
   flex: 1;
@@ -151,7 +152,7 @@
   text-overflow: ellipsis;
 }
 
-/* 通讯录页：文字在左、头像在右，头像带一圈描边，加号贴在它右下角 */
+/* 通讯录页：文字在左、头像在右，头像带一圈描边 */
 .ct-hero.is-side { align-items: center; }
 
 .ct-hero.is-side .ct-hero-avatar {
@@ -160,57 +161,12 @@
   background: var(--c-bg);
 }
 
-.ct-hero-badge {
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  width: 20px;
-  height: 20px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: var(--c-bg);
-  box-shadow: var(--shadow-sm);
-  color: var(--c-text);
-  transition: transform 0.15s var(--ease), background var(--dur) var(--ease);
-}
-.ct-hero-badge:active {
-  transform: scale(0.9);
-  background: var(--ct-fill);
-}
-
-/* 加号用两根线自己画：reicon 的 plus 是填充路径，粗细没法从外面调。
- * 1.5px 比原来的 2px 收一档，仍然比 reicon 的 plus 实一点 */
-.ct-hero-badge::before,
-.ct-hero-badge::after {
-  content: '';
-  position: absolute;
-  border-radius: 1px;
-  background: currentColor;
-}
-.ct-hero-badge::before {
-  width: 8px;
-  height: 1.5px;
-}
-.ct-hero-badge::after {
-  width: 1.5px;
-  height: 8px;
-}
-
 /* 通知与九宫格只是排版占位：本期不响应点击，用最弱字色标明 */
 .ct-hero-acts {
   flex: none;
   display: flex;
   align-items: center;
   gap: 14px;
-  color: var(--c-hint);
-}
-
-.ct-hero-sub {
-  margin-top: 12px;
-  font-size: var(--row-value-size);
-  line-height: 1.4;
   color: var(--c-hint);
 }
 
@@ -515,13 +471,13 @@
   text-overflow: ellipsis;
 }
 
+/* 签名填没填都用同一档弱字色，改完资料不该跳色 */
 .ct-me-bio {
   margin-top: 7px;
   font-size: var(--row-name-size);
   line-height: 1.2;
-  color: var(--c-text);
+  color: var(--c-hint);
 }
-.ct-me-bio.is-empty { color: var(--c-hint); }
 
 /* 两颗等宽按钮，只有文字没有图标：圆角收到 --r-md，不做成整页里那种胶囊。
  * 只有「编辑资料」是活的，取深底白字；「分享主页」压成最弱字色并且点不动 */

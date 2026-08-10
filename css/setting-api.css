@@ -670,6 +670,75 @@
   color: var(--c-hint);
 }
 
+/* 标题条的另一形态：英文小标翻到上面，与中文标题一起靠左，右边一颗圆底的叉。
+ * 挂了 .is-bar 的弹窗底部不再放「关闭」，收起来只走这颗叉与遮罩。
+ * 不带这个类的弹窗一个不动，仍是「中文大标题在上、英文小标在下」的居中那套 */
+.api-modal-head.is-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--modal-x-gap);
+  text-align: left;
+}
+
+.api-modal-head.is-bar .api-modal-heads {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 两行的间距翻个面挂到标题上；居中时补的那点左边距会让小标与标题错开，收掉 */
+.api-modal-head.is-bar .api-modal-eyebrow {
+  margin-top: 0;
+  margin-left: 0;
+}
+.api-modal-head.is-bar .api-modal-title { margin-top: 5px; }
+
+.api-modal-x {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--modal-x-size);
+  height: var(--modal-x-size);
+  border-radius: 50%;
+  background: var(--c-surface);
+  color: var(--c-sub);
+  transition: transform 0.15s var(--ease);
+}
+.api-modal-x:active { transform: scale(0.92); }
+
+/* .is-bar 那套弹窗的底部按钮：与聊天名片上那两颗（.ct-me-act）同一个形态 ——
+ * 小圆角矩形、等分一行，主按钮是深底白字。
+ * 不动 .api-btn，那颗胶囊在设置页 / 美化页 / 档案页还在用 */
+.api-modal-acts {
+  display: flex;
+  gap: 8px;
+}
+
+.api-modal-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--modal-btn-h);
+  padding: 0 12px;
+  border-radius: var(--r-sm);
+  background: var(--c-surface);
+  font-size: var(--row-name-size);
+  font-weight: var(--title-weight);
+  color: var(--c-text);
+  white-space: nowrap;
+  transition: background var(--dur) var(--ease);
+}
+.api-modal-btn:active { background: var(--c-surface-2); }
+
+/* 深底那颗不走 --c-accent-dark：与名片上那颗同理，中间那档灰在白底上压不住场 */
+.api-modal-btn.is-solid {
+  background: var(--c-text);
+  color: var(--c-bg);
+}
+.api-modal-btn.is-solid:active { background: var(--c-title); }
+
 .api-modal-count {
   margin-top: 10px;
   font-size: var(--row-value-size);

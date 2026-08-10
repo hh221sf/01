@@ -23,9 +23,6 @@
   --cv-note-line: var(--c-border-m);
 
   --press-bg: var(--c-surface-3);   /* 面板图标的按压底，与 .api-page / .ct-page 同值 */
-  /* .api-btn 的高度取这个变量，而它是各页各自声明的（46px，全站同值）——
-   * 本页借了 .api-btn 就必须补一份，缺了按钮会塌成一条 22px 的窄片 */
-  --btn-h: 46px;
 
   /* 顶栏昵称 16px、气泡正文 14px，:root 里都没有这两档，
    * 与主页面的 --ct-row-name-size 一样只在本页局部定义，不往 :root 加 */
@@ -965,14 +962,11 @@
 .cv-voice-mic.is-idle .cv-voice-mic-ring,
 .cv-voice-mic.is-idle .cv-voice-mic-text { color: var(--c-hint); }
 
-/* 两颗按钮并排：.api-btn-row 自带的 margin-top 交给外面那层 .api-modal-foot 的 padding，
- * 与美化页的 .bt-foot-row 是同一个处理 */
-.cv-voice-row { margin-top: 0; }
-
-/* 一个字都没有：发送键压暗，点了也不发（拦在 cvVoiceSend() 里） */
+/* 一个字都没有：发送键压暗，点了也不发（拦在 cvVoiceSend() 里）。
+ * 底色退回次键那一档、只留字变灰，与名片上 .ct-me-act.is-idle 同一个处理 */
 .cv-voice-send.is-idle,
 .cv-voice-send.is-idle:active {
-  background: var(--c-surface-2);
+  background: var(--c-surface);
   color: var(--c-hint);
 }
 
@@ -1225,13 +1219,10 @@
 }
 .cv-pay-memo-input::placeholder { color: var(--c-hint); }
 
-/* 与 .cv-voice-row 同一个处理：行自带的 margin-top 交给外面那层 .api-modal-foot 的 padding */
-.cv-pay-row { margin-top: 0; }
-
-/* 金额不合法：转账键压暗，点了也不发（拦在 cvPaySend() 里） */
+/* 金额不合法：转账键压暗，点了也不发（拦在 cvPaySend() 里），与 .cv-voice-send 同一个处理 */
 .cv-pay-send.is-idle,
 .cv-pay-send.is-idle:active {
-  background: var(--c-surface-2);
+  background: var(--c-surface);
   color: var(--c-hint);
 }
 
@@ -1265,12 +1256,10 @@
 .cv-pay-view.is-back .cv-pv-ico-wait { display: none; }
 .cv-pay-view.is-back .cv-pv-ico-back { display: block; }
 
-/* 两组按钮都写死在结构里，每次只露一组：待处理时是「退回 / 接收」，其余时候是「关闭」 */
-.cv-pay-view .cv-pv-row { display: none; }
-.cv-pay-view.is-act .cv-pv-row { display: flex; }
-.cv-pay-view.is-act .cv-pv-close { display: none; }
-/* 行自带的 margin-top 交给外面那层 .api-modal-foot 的 padding，与 .cv-voice-row 同一个处理 */
-.cv-pv-row { margin-top: 0; }
+/* 「退回 / 接收」只在对方发来还没收的那条上露：其余状态没有可按的动作，
+ * 整条底部收掉，关闭走右上那颗叉 —— 摆一颗「关闭」与它是重复的 */
+.cv-pay-view .api-modal-foot { display: none; }
+.cv-pay-view.is-act .api-modal-foot { display: block; }
 
 .cv-pv-num {
   flex: none;
@@ -1572,18 +1561,15 @@
   display: block;
 }
 
-/* 与 .cv-voice-row 同一个处理：行自带的 margin-top 交给外面那层 .api-modal-foot 的 padding */
-.cv-loc-row { margin-top: 0; }
-
-/* 没填地点：发送键压暗，点了也不发（拦在 cvLocSend() 里） */
+/* 没填地点：发送键压暗，点了也不发（拦在 cvLocSend() 里），与 .cv-voice-send 同一个处理 */
 .cv-loc-send.is-idle,
 .cv-loc-send.is-idle:active {
-  background: var(--c-surface-2);
+  background: var(--c-surface);
   color: var(--c-hint);
 }
 
 /* ===== 位置详情弹窗 ===== */
-/* 一张明信片：标题条 → 地图 → 地点 → 详细地址 → 时间，整列居中。
+/* 一张明信片：标题条 → 时间 → 地图 → 地点 → 详细地址，整列居中。
  * 地图与卡上那张是同一份结构，只是放大一档、底色换成灰槽。
  * 卡片是纵向 flex，每一块都要 flex: none —— 不写的话地图会被压扁 */
 /* 这张图比卡上那张宽得多，路口跟着往中间挪 —— 沿用 30% 会把钉子甩到左边缘去 */
@@ -1634,10 +1620,12 @@
   overflow-wrap: anywhere;
 }
 
+/* 时间紧跟标题条、压在地图 / 浏览器窗上方：上面的间距由标题条自己的 padding-bottom 给，
+ * 这里只留与卡之间那一段 */
 .cv-lv-time,
 .cv-lk-time {
   flex: none;
-  margin-top: 14px;
+  margin-bottom: 14px;
   text-align: center;
   font-size: var(--label-size);
   line-height: 1.3;
@@ -1952,18 +1940,15 @@
 }
 .cv-link-text-input::placeholder { color: var(--c-hint); }
 
-/* 与 .cv-loc-row 同一个处理：行自带的 margin-top 交给外面那层 .api-modal-foot 的 padding */
-.cv-link-row { margin-top: 0; }
-
-/* 站名或地址空着：发送键压暗，点了也不发（拦在 cvLinkSend() 里） */
+/* 站名或地址空着：发送键压暗，点了也不发（拦在 cvLinkSend() 里），与 .cv-voice-send 同一个处理 */
 .cv-link-send.is-idle,
 .cv-link-send.is-idle:active {
-  background: var(--c-surface-2);
+  background: var(--c-surface);
   color: var(--c-hint);
 }
 
 /* ===== 链接详情弹窗 ===== */
-/* 标题条 → 浏览器窗 → 站名与地址的小字 → 正文 → 时间。
+/* 标题条 → 时间 → 浏览器窗 → 站名与地址的小字 → 正文。
  * 窗里各块的样式写在上面「链接详情弹窗里那扇浏览器窗」那节，这里只管外壳。
  * 卡片是纵向 flex，每一块都要 flex: none，只有正文那块留着长 */
 .cv-lk-win {
@@ -2011,20 +1996,32 @@
 }
 
 /* ===== 撤回详情弹窗 ===== */
-/* 标题条 → 「这原本是哪一种消息」的小标 → 原文 → 发送与撤回两个时刻。
+/* 标题条（.is-bar）→ 「这原本是哪一种消息」的小标 → 发送与撤回两个时刻 → 原文。
  * 卡片是纵向 flex，每一块都要 flex: none，只有原文那块留着长。
  * 原文套一条灰底槽、左对齐：它是被收起来的那条消息本身，不是弹窗自己的一句说明 ——
- * 与链接详情里那块正文是同一个分法 */
+ * 与链接详情里那块正文是同一个分法。
+ * 卡内所有底色统一用 --c-surface，标题靠左之后只有这枚小标仍然居中 */
 .cv-rc-kind {
   flex: none;
   align-self: center;
   padding: 3px 12px;
   border-radius: 999px;
-  background: var(--c-surface-2);
+  background: var(--c-surface);
   font-size: var(--label-size);
   font-weight: var(--label-weight);
   line-height: 1.4;
   color: var(--c-sub);
+}
+
+/* 两个时刻并排一行，夹在小标与原文中间，中间一个「；」隔开 */
+.cv-rc-time {
+  flex: none;
+  margin-top: 14px;
+  text-align: center;
+  font-size: var(--label-size);
+  line-height: 1.6;
+  color: var(--c-hint);
+  font-variant-numeric: tabular-nums;
 }
 
 /* 长了只让这一块滚，卡片其余各块钉在原处 —— 整张卡跟着长会顶到屏幕外去 */
@@ -2034,7 +2031,7 @@
   margin-top: 14px;
   padding: 12px 14px;
   border-radius: 18px;
-  background: var(--c-surface-2);
+  background: var(--c-surface);
   overscroll-behavior: contain;  /* 滚到头不把滚动链传给背后的消息列表 */
 }
 
@@ -2059,18 +2056,6 @@
   white-space: pre-wrap;         /* 原文里的换行由 textContent 带进来，靠它生效 */
   word-break: break-word;
   overflow-wrap: anywhere;       /* 链接那条地址里没有空格，不许它把卡撑出去 */
-}
-
-/* 两个时刻各占一行，换行由 textContent 带进来，靠 pre-line 生效 */
-.cv-rc-time {
-  flex: none;
-  margin-top: 14px;
-  text-align: center;
-  font-size: var(--label-size);
-  line-height: 1.6;
-  white-space: pre-line;
-  color: var(--c-hint);
-  font-variant-numeric: tabular-nums;
 }
 
 /* ===== 夜间模式 ===== */

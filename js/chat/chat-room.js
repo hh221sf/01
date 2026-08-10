@@ -732,6 +732,21 @@ function cvMenuModalHtml() {
   return html + '</div></div>'
 }
 
+// 本页每张居中弹窗的标题条：上英文小标、下中文标题一起靠左，右边一颗圆底的叉。
+// 规范见 PROMPT/06_API设置页.md §弹窗标题条的两种形态。
+// closeAct 与该弹窗遮罩上那个 data-act 同名 —— 点叉与点遮罩收的是同一张卡
+function cvModalHeadHtml(eyebrow, title, closeAct) {
+  return '<div class="api-modal-head is-bar">' +
+           '<div class="api-modal-heads">' +
+             '<div class="api-modal-eyebrow">' + eyebrow + '</div>' +
+             '<h2 class="api-modal-title">' + escapeHtml(title) + '</h2>' +
+           '</div>' +
+           '<button class="api-modal-x" type="button" data-act="' + closeAct + '" aria-label="关闭">' +
+             '<re-icon icon="x" size="15"></re-icon>' +
+           '</button>' +
+         '</div>'
+}
+
 // 加号面板里「语音」弹出的写语音弹窗：居中卡片，骨架与「添加好友」那几张同一套。
 // 一张卡里两条路：直接打字，或点麦克风把说的话识别成字 —— 两条路最后都是同一段文字，
 // 发出去就是一条语音条。识别不可用时麦克风压暗、打字照常
@@ -739,10 +754,7 @@ function cvVoiceModalHtml() {
   return '<div class="api-modal cv-voice-modal" hidden>' +
            '<div class="api-modal-scrim" data-act="voice-close"></div>' +
            '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="发送语音">' +
-             '<div class="api-modal-head">' +
-               '<h2 class="api-modal-title">发送语音</h2>' +
-               '<div class="api-modal-eyebrow">VOICE MESSAGE</div>' +
-             '</div>' +
+             cvModalHeadHtml('VOICE MESSAGE', '发送语音', 'voice-close') +
              '<div class="cv-voice-field">' +
                '<textarea class="cv-voice-input" rows="3" aria-label="语音内容"' +
                         ' placeholder="说点什么，或者直接打字"' +
@@ -754,12 +766,12 @@ function cvVoiceModalHtml() {
                '<span class="cv-voice-mic-ring"><re-icon icon="mic" size="22"></re-icon></span>' +
                '<span class="cv-voice-mic-text">' + CV_MIC_IDLE + '</span>' +
              '</button>' +
-             // 两颗按钮并排，与美化页那张弹窗同一套：.api-btn-row 必须裹在 .api-modal-foot 里 ——
-             // 卡片是纵向 flex，直接摆一行 .api-btn-row 会被压扁（那一层没有 flex: none）
+             // 按钮行必须裹在 .api-modal-foot 里：卡片是纵向 flex，
+             // 直接摆一行会被压扁（那一层没有 flex: none）
              '<div class="api-modal-foot">' +
-               '<div class="api-btn-row cv-voice-row">' +
-                 '<button class="api-btn" type="button" data-act="voice-close">取消</button>' +
-                 '<button class="api-btn api-btn-primary cv-voice-send is-idle" type="button" data-act="voice-send">发送</button>' +
+               '<div class="api-modal-acts">' +
+                 '<button class="api-modal-btn" type="button" data-act="voice-close">取消</button>' +
+                 '<button class="api-modal-btn is-solid cv-voice-send is-idle" type="button" data-act="voice-send">发送</button>' +
                '</div>' +
              '</div>' +
            '</div>' +
@@ -773,10 +785,7 @@ function cvPayModalHtml() {
   return '<div class="api-modal cv-pay-modal" hidden>' +
            '<div class="api-modal-scrim" data-act="pay-close"></div>' +
            '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="转账">' +
-             '<div class="api-modal-head">' +
-               '<h2 class="api-modal-title">转账</h2>' +
-               '<div class="api-modal-eyebrow">TRANSFER</div>' +
-             '</div>' +
+             cvModalHeadHtml('TRANSFER', '转账', 'pay-close') +
              // type 只能是 text：number 会带上浏览器自己那对上下箭头，
              // 还会在非法输入时把 value 读成空字符串，本页的过滤就没法做了
              '<div class="cv-pay-amt">' +
@@ -792,9 +801,9 @@ function cvPayModalHtml() {
                      ' spellcheck="false">' +
              '</div>' +
              '<div class="api-modal-foot">' +
-               '<div class="api-btn-row cv-pay-row">' +
-                 '<button class="api-btn" type="button" data-act="pay-close">取消</button>' +
-                 '<button class="api-btn api-btn-primary cv-pay-send is-idle" type="button" data-act="pay-send">转账</button>' +
+               '<div class="api-modal-acts">' +
+                 '<button class="api-modal-btn" type="button" data-act="pay-close">取消</button>' +
+                 '<button class="api-modal-btn is-solid cv-pay-send is-idle" type="button" data-act="pay-send">转账</button>' +
                '</div>' +
              '</div>' +
            '</div>' +
@@ -809,10 +818,7 @@ function cvPayViewHtml() {
   return '<div class="api-modal cv-pay-view" hidden>' +
            '<div class="api-modal-scrim" data-act="pv-close"></div>' +
            '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="转账详情">' +
-             '<div class="api-modal-head">' +
-               '<h2 class="api-modal-title">转账详情</h2>' +
-               '<div class="api-modal-eyebrow">TRANSFER</div>' +
-             '</div>' +
+             cvModalHeadHtml('TRANSFER', '转账详情', 'pv-close') +
              // 三枚图标都在结构里，靠 is-got / is-back 换露哪一枚，与卡上那枚同一个处理
              '<div class="cv-pv-ring">' +
                '<re-icon class="cv-pv-ico-wait" icon="transfer-h" size="26"></re-icon>' +
@@ -823,14 +829,14 @@ function cvPayViewHtml() {
              '<div class="cv-pv-note" hidden></div>' +
              '<div class="cv-pv-state"></div>' +
              '<div class="cv-pv-time"></div>' +
-             // 两组按钮都写死在结构里、每次只露一组：接收是主键、退回是次键 ——
-             // 退回同样是一步到位、不再追问，与「删除点了就删」是同一套规矩
+             // 接收是主键、退回是次键 —— 退回同样是一步到位、不再追问，
+             // 与「删除点了就删」是同一套规矩。只有对方发来还没收的那条露这一行，
+             // 其余状态没有可按的动作，整条底部由 css 靠根上的 is-act 收掉
              '<div class="api-modal-foot">' +
-               '<div class="api-btn-row cv-pv-row">' +
-                 '<button class="api-btn" type="button" data-act="pv-back">退回</button>' +
-                 '<button class="api-btn api-btn-primary" type="button" data-act="pv-take">接收</button>' +
+               '<div class="api-modal-acts">' +
+                 '<button class="api-modal-btn" type="button" data-act="pv-back">退回</button>' +
+                 '<button class="api-modal-btn is-solid" type="button" data-act="pv-take">接收</button>' +
                '</div>' +
-               '<button class="api-btn cv-pv-close" type="button" data-act="pv-close">关闭</button>' +
              '</div>' +
            '</div>' +
          '</div>'
@@ -854,10 +860,7 @@ function cvLocModalHtml() {
   return '<div class="api-modal cv-loc-modal" hidden>' +
            '<div class="api-modal-scrim" data-act="loc-close"></div>' +
            '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="发送位置">' +
-             '<div class="api-modal-head">' +
-               '<h2 class="api-modal-title">发送位置</h2>' +
-               '<div class="api-modal-eyebrow">' + CV_LOC_EYEBROW + '</div>' +
-             '</div>' +
+             cvModalHeadHtml(CV_LOC_EYEBROW, '发送位置', 'loc-close') +
              '<div class="cv-loc-label">PLACE</div>' +
              '<div class="cv-loc-name-field">' +
                '<input class="cv-loc-name-input" type="text" maxlength="' + CV_LOC_NAME_MAX + '"' +
@@ -875,32 +878,27 @@ function cvLocModalHtml() {
                '<span>获取定位</span>' +
              '</button>' +
              '<div class="api-modal-foot">' +
-               '<div class="api-btn-row cv-loc-row">' +
-                 '<button class="api-btn" type="button" data-act="loc-close">取消</button>' +
-                 '<button class="api-btn api-btn-primary cv-loc-send is-idle" type="button" data-act="loc-send">发送</button>' +
+               '<div class="api-modal-acts">' +
+                 '<button class="api-modal-btn" type="button" data-act="loc-close">取消</button>' +
+                 '<button class="api-modal-btn is-solid cv-loc-send is-idle" type="button" data-act="loc-send">发送</button>' +
                '</div>' +
              '</div>' +
            '</div>' +
          '</div>'
 }
 
-// 点位置卡弹出的详情弹窗：标题条与其余居中弹窗同一套，卡里是放大一档的同一张地图，
-// 底下地点 → 详细地址 → 时间整列居中。没有可按出结果的动作，所以只有一颗「关闭」
+// 点位置卡弹出的详情弹窗：标题条与其余居中弹窗同一套，时间紧跟标题、压在地图上方，
+// 底下是放大一档的同一张地图 → 地点 → 详细地址，整列居中。
+// 没有可按出结果的动作，底部不留按钮 —— 收起来走右上那颗叉或遮罩
 function cvLocViewHtml() {
   return '<div class="api-modal cv-loc-view" hidden>' +
            '<div class="api-modal-scrim" data-act="lv-close"></div>' +
            '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="位置详情">' +
-             '<div class="api-modal-head">' +
-               '<h2 class="api-modal-title">位置详情</h2>' +
-               '<div class="api-modal-eyebrow">' + CV_LOC_EYEBROW + '</div>' +
-             '</div>' +
+             cvModalHeadHtml(CV_LOC_EYEBROW, '位置详情', 'lv-close') +
+             '<div class="cv-lv-time"></div>' +
              '<div class="cv-lv-map">' + cvLocMapHtml() + '</div>' +
              '<div class="cv-lv-name"></div>' +
              '<div class="cv-lv-addr" hidden></div>' +
-             '<div class="cv-lv-time"></div>' +
-             '<div class="api-modal-foot">' +
-               '<button class="api-btn" type="button" data-act="lv-close">关闭</button>' +
-             '</div>' +
            '</div>' +
          '</div>'
 }
@@ -924,15 +922,13 @@ function cvLinkWinHtml(m) {
 
 // 加号面板里「链接」弹出的选类型弹窗：两行选项，各是「图标 + 两行字 + 箭头」。
 // 真实链接本期没有任何东西可接 —— 那一行压暗、点了只说一句，
-// 不做成能点进去再说「开发中」的空壳
+// 不做成能点进去再说「开发中」的空壳。
+// 底部不留按钮：选类型没有「确定」这一步，退出走右上那颗叉或遮罩
 function cvLinkPickHtml() {
   return '<div class="api-modal cv-link-pick" hidden>' +
            '<div class="api-modal-scrim" data-act="lp-close"></div>' +
            '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="发送链接">' +
-             '<div class="api-modal-head">' +
-               '<h2 class="api-modal-title">发送链接</h2>' +
-               '<div class="api-modal-eyebrow">' + CV_LINK_EYEBROW + '</div>' +
-             '</div>' +
+             cvModalHeadHtml(CV_LINK_EYEBROW, '发送链接', 'lp-close') +
              '<button class="cv-lp-item" type="button" data-act="link-fake">' +
                '<span class="cv-lp-ico"><re-icon icon="link-broken2" size="20"></re-icon></span>' +
                '<span class="cv-lp-text">' +
@@ -949,9 +945,6 @@ function cvLinkPickHtml() {
                '</span>' +
                '<re-icon class="cv-lp-arrow" icon="angle-right" size="16"></re-icon>' +
              '</button>' +
-             '<div class="api-modal-foot">' +
-               '<button class="api-btn" type="button" data-act="lp-close">取消</button>' +
-             '</div>' +
            '</div>' +
          '</div>'
 }
@@ -962,10 +955,7 @@ function cvLinkModalHtml() {
   return '<div class="api-modal cv-link-modal" hidden>' +
            '<div class="api-modal-scrim" data-act="link-close"></div>' +
            '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="虚拟链接">' +
-             '<div class="api-modal-head">' +
-               '<h2 class="api-modal-title">虚拟链接</h2>' +
-               '<div class="api-modal-eyebrow">' + CV_LINK_EYEBROW + '</div>' +
-             '</div>' +
+             cvModalHeadHtml(CV_LINK_EYEBROW, '虚拟链接', 'link-close') +
              '<div class="cv-link-name-field">' +
                '<re-icon icon="browser-terminal" size="16"></re-icon>' +
                '<input class="cv-link-name-input" type="text" maxlength="' + CV_LINK_NAME_MAX + '"' +
@@ -986,56 +976,48 @@ function cvLinkModalHtml() {
                         ' autocomplete="off" autocorrect="off" spellcheck="false"></textarea>' +
              '</div>' +
              '<div class="api-modal-foot">' +
-               '<div class="api-btn-row cv-link-row">' +
-                 '<button class="api-btn" type="button" data-act="link-close">取消</button>' +
-                 '<button class="api-btn api-btn-primary cv-link-send is-idle" type="button" data-act="link-send">发送</button>' +
+               '<div class="api-modal-acts">' +
+                 '<button class="api-modal-btn" type="button" data-act="link-close">取消</button>' +
+                 '<button class="api-modal-btn is-solid cv-link-send is-idle" type="button" data-act="link-send">发送</button>' +
                '</div>' +
              '</div>' +
            '</div>' +
          '</div>'
 }
 
-// 点链接卡弹出的详情弹窗：标题条与其余居中弹窗同一套，卡里是一扇画出来的浏览器窗 ——
-// 窗顶的地址栏写主机名，窗身里是网站名称当标题。
-// 底下一行小字把站名与整条地址一起给全，再往下才是正文 → 时间。
-// 站名不再单独占一行大字：它已经在窗身里当标题了，同一个名字摆两遍只是多一行
+// 点链接卡弹出的详情弹窗：标题条与其余居中弹窗同一套，时间紧跟标题、压在窗上方，
+// 底下是一扇画出来的浏览器窗 —— 窗顶的地址栏写主机名，窗身里是网站名称当标题。
+// 再往下一行小字把站名与整条地址一起给全，最后才是正文。
+// 站名不再单独占一行大字：它已经在窗身里当标题了，同一个名字摆两遍只是多一行。
+// 没有可按出结果的动作，底部不留按钮 —— 收起来走右上那颗叉或遮罩
 function cvLinkDetailHtml() {
   return '<div class="api-modal cv-link-view" hidden>' +
            '<div class="api-modal-scrim" data-act="lv2-close"></div>' +
            '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="链接详情">' +
-             '<div class="api-modal-head">' +
-               '<h2 class="api-modal-title">链接详情</h2>' +
-               '<div class="api-modal-eyebrow">' + CV_LINK_EYEBROW + '</div>' +
-             '</div>' +
+             cvModalHeadHtml(CV_LINK_EYEBROW, '链接详情', 'lv2-close') +
+             '<div class="cv-lk-time"></div>' +
              '<div class="cv-lk-win"></div>' +
              '<div class="cv-lk-url"></div>' +
              '<div class="cv-lk-text scroll-area" hidden></div>' +
-             '<div class="cv-lk-time"></div>' +
-             '<div class="api-modal-foot">' +
-               '<button class="api-btn" type="button" data-act="lv2-close">关闭</button>' +
-             '</div>' +
            '</div>' +
          '</div>'
 }
 
-// 点列表上那行撤回提示弹出的详情弹窗：标题条与其余居中弹窗同一套，
-// 卡里从上到下是「这原本是哪一种消息」的小标、原文本身、发送与撤回两个时刻。
+// 点列表上那行撤回提示弹出的详情弹窗：标题条走 .is-bar 那一套（上英文小标、
+// 下中文标题、右边一颗叉），卡里往下是「这原本是哪一种消息」的小标、
+// 发送与撤回两个时刻并排一行、原文本身。
 // 内容每次打开由 cvOpenRcView() 现填 —— 五种消息摊出来的条目各不相同，写不死在结构里。
-// 没有可按出结果的动作，所以只有一颗「关闭」：撤回是终态，本站不做「恢复」
+// 底部不留按钮：撤回是终态，本站不做「恢复」，收起来走右上那颗叉或遮罩
 function cvRcViewHtml() {
   return '<div class="api-modal cv-rc-view" hidden>' +
            '<div class="api-modal-scrim" data-act="rc-close"></div>' +
            '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="已撤回的消息">' +
-             '<div class="api-modal-head">' +
-               '<h2 class="api-modal-title">已撤回的消息</h2>' +
-               '<div class="api-modal-eyebrow">' + CV_RC_EYEBROW + '</div>' +
-             '</div>' +
+             cvModalHeadHtml(CV_RC_EYEBROW, '已撤回的消息', 'rc-close') +
              '<div class="cv-rc-kind"></div>' +
-             '<div class="cv-rc-body scroll-area"></div>' +
-             '<div class="cv-rc-time"></div>' +
-             '<div class="api-modal-foot">' +
-               '<button class="api-btn" type="button" data-act="rc-close">关闭</button>' +
+             '<div class="cv-rc-time">' +
+               '<span class="cv-rc-sent"></span>；<span class="cv-rc-at"></span>' +
              '</div>' +
+             '<div class="cv-rc-body scroll-area"></div>' +
            '</div>' +
          '</div>'
 }
@@ -2297,9 +2279,9 @@ function cvOpenRcView(m) {
   _cvRcKindEl.textContent = CV_RC_KIND[m.kind] || CV_RC_KIND.text
   _cvRcBodyEl.innerHTML = cvRcBodyHtml(m)    // 拼进去的字全过了 escapeHtml
   _cvRcBodyEl.scrollTop = 0                  // 上一条看到一半的位置不能留给下一条
-  // 两个时刻各占一行：换行由 textContent 带进来，靠 css 的 pre-line 生效。
   // 一律带上日期 —— 撤回与发送不一定在同一天，只给时分会看不出隔了多久
-  _cvRcTimeEl.textContent = CV_RC_SENT + cvRcStamp(m.at) + '\n' + CV_RC_AT + cvRcStamp(m.rcAt)
+  _cvRcSentEl.textContent = CV_RC_SENT + cvRcStamp(m.at)
+  _cvRcAtEl.textContent = CV_RC_AT + cvRcStamp(m.rcAt)
 
   ctShowModal(_cvRcViewEl)
 }

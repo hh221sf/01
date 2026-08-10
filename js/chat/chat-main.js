@@ -400,8 +400,8 @@ function ctHeroHtml() {
          '</div>'
 }
 
-// 通讯录页反过来：文字在左、头像在右，加号贴在头像上
-function ctSideHeroHtml(sub) {
+// 通讯录页反过来：文字在左、头像在右，头像只是展示，永远不接点击
+function ctSideHeroHtml() {
   return '<div class="ct-hero is-side">' +
            '<div class="ct-hero-text">' +
              '<div class="ct-hero-name"></div>' +
@@ -409,11 +409,8 @@ function ctSideHeroHtml(sub) {
            '</div>' +
            '<div class="ct-hero-avatar">' +
              '<img src="' + AVATAR_FALLBACK + '" alt="">' +
-             // 加号是 CSS 画的两根线，比 reicon 的 plus 粗，见 .ct-hero-badge
-             '<button class="ct-hero-badge" type="button" data-act="add-open" aria-label="添加好友"></button>' +
            '</div>' +
-         '</div>' +
-         '<div class="ct-hero-sub">' + escapeHtml(sub) + '</div>'
+         '</div>'
 }
 
 function ctChatsPanelHtml() {
@@ -450,7 +447,7 @@ function ctTabHtml(id, name) {
 
 function ctContactsPanelHtml() {
   return '<section class="ct-panel" data-panel="contacts" aria-label="通讯录">' +
-           ctSideHeroHtml('与重要的人保持联系。') +
+           ctSideHeroHtml() +
            ctSearchHtml('contacts', '搜索联系人') +
            '<div class="ct-list" data-list="contacts"></div>' +
            '<div class="ct-empty" data-empty="contacts" hidden></div>' +
