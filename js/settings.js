@@ -26,7 +26,7 @@ var SETTINGS_GROUPS = [
   ]},
   { label: 'SYSTEM', rows: [
     { name: '数据存储',          icon: 'server',           value: '',     keywords: 'storage data cunchu' },
-    { name: '隐私政策',          icon: 'shield-lock',      value: '',     keywords: 'privacy yinsi' },
+    { name: '隐私政策',          icon: 'shield-lock',      value: '',     keywords: 'privacy policy yinsi zhengce', page: 'privacy' },
     // 值取自 setting-version.js 的 VERSION_NO，那个文件必须排在本文件之前加载
     { name: '版本',              icon: 'info-circle',      value: VERSION_NO, keywords: 'version about banben', page: 'version' }
   ]}
@@ -47,6 +47,7 @@ var SETTINGS_PAGES = {
   voice: function() { openVoicePage() },
   image: function() { openImagePage() },
   version: function() { openVersionPage() },
+  privacy: function() { openPrivacyPage() },
   font: function() { openFontPage() },
   theme: function() { openThemePage() }
 }
