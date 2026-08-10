@@ -9,6 +9,7 @@
 //       因此本文件必须排在以上文件之后加载。
 // 反过来 chat-main.js 会调本文件的 cvLast() / cvSummary() / cvDropMessages() / cvClearAll()，
 // 那个文件排在本文件之前，只在渲染与点击时才会用到，解析期不依赖。
+// 收藏走 chat-fav.js 的 cfAdd()，那个文件排在本文件之后，同样只在点击时才用到。
 
 var CV_SLIDE = 300               // 必须与 css/chat/chat-room.css .cv-page 的 transition 一致
 var CV_MSG_KEY = 'chat.messages'
@@ -96,7 +97,7 @@ var CV_RC_HINT = '查看'
 var CV_RC_SUM = '[消息已撤回]'             // 会话行摘要与引用预览共用这一句
 var CV_RC_DONE = '已撤回'
 var CV_RC_FAIL = '撤回失败，浏览器不允许本地存储'
-var CV_RC_EYEBROW = 'RECALLED'
+var CV_RC_EYEBROW = 'RECALLED MESSAGE'
 var CV_RC_SENT = '发送于 '
 var CV_RC_AT = '撤回于 '
 
@@ -135,14 +136,14 @@ var CV_MORE = [
 ]
 
 // 长按气泡弹出的操作菜单，一行四个、按数组顺序排。
-// 带 act 的五项是真的：复制写剪贴板、撤回把这条折起来、引用把这条压进底栏、
-// 删除立刻删、多选进多选态；没有 act 的两项还是壳，点了什么都不做，
-// 接真功能时补上 act 即可，排布不用动
+// 带 act 的六项是真的：复制写剪贴板、撤回把这条折起来、引用把这条压进底栏、
+// 收藏存一份快照进「我的收藏」、删除立刻删、多选进多选态；
+// 没有 act 的「编辑」还是壳，点了什么都不做，接真功能时补上 act 即可，排布不用动
 var CV_MENU = [
   { name: '复制', icon: 'copy', act: 'msg-copy' },
   { name: '撤回', icon: 'restart', act: 'msg-recall' },
   { name: '引用', icon: 'square-top-up', act: 'msg-quote' },
-  { name: '收藏', icon: 'star' },
+  { name: '收藏', icon: 'star', act: 'msg-fav' },
   { name: '编辑', icon: 'pen' },
   { name: '删除', icon: 'trash6', act: 'msg-delete' },
   { name: '多选', icon: 'check-square', act: 'msg-pick' }
@@ -238,7 +239,8 @@ var _cvLinkViewEl = null
 var _cvRcViewEl = null           // 撤回详情弹窗
 var _cvRcKindEl = null
 var _cvRcBodyEl = null
-var _cvRcTimeEl = null
+var _cvRcSentEl = null           // 两个时刻并排一行，各占一个 span
+var _cvRcAtEl = null
 var _cvLkWinEl = null           // 详情弹窗里那扇浏览器窗，每次打开重画
 var _cvLkUrlEl = null
 var _cvLkTextEl = null
@@ -596,7 +598,7 @@ function buildChatRoomPage() {
       '</button>' +
     '</div>' +
 
-    // 多选态的底栏：与输入栏互斥显示。转发与收藏本期只有这层壳，不绑事件
+    // 多选态的底栏：与输入栏互斥显示。转发本期只有这层壳，不绑事件
     '<div class="cv-pick-bar is-idle">' +
       '<button class="cv-pick-act" type="button" data-act="pick-delete">' +
         '<re-icon icon="trash6" size="20"></re-icon><span>删除</span>' +
@@ -604,7 +606,7 @@ function buildChatRoomPage() {
       '<button class="cv-pick-act" type="button">' +
         '<re-icon icon="forward-right" size="20"></re-icon><span>转发</span>' +
       '</button>' +
-      '<button class="cv-pick-act" type="button">' +
+      '<button class="cv-pick-act" type="button" data-act="pick-fav">' +
         '<re-icon icon="star" size="20"></re-icon><span>收藏</span>' +
       '</button>' +
     '</div>' +
@@ -682,7 +684,8 @@ function buildChatRoomPage() {
   _cvRcViewEl = el.querySelector('.cv-rc-view')
   _cvRcKindEl = el.querySelector('.cv-rc-kind')
   _cvRcBodyEl = el.querySelector('.cv-rc-body')
-  _cvRcTimeEl = el.querySelector('.cv-rc-time')
+  _cvRcSentEl = el.querySelector('.cv-rc-sent')
+  _cvRcAtEl = el.querySelector('.cv-rc-at')
 
   _cvEmptyEl.textContent = CV_EMPTY
 
@@ -1089,11 +1092,13 @@ function cvBindEvents(el) {
       if (name === 'msg-quote') { cvMenuQuote(); return }
       if (name === 'quote-drop') { cvSetQuote(null); return }
       if (name === 'quote-jump') { cvQuoteTap(act); return }
+      if (name === 'msg-fav') { cvMenuFav(); return }
       if (name === 'msg-delete') { cvMenuDelete(); return }
       if (name === 'msg-pick') { cvMenuPick(); return }
       if (name === 'pick-exit') { cvExitPick(); return }
       if (name === 'pick-all') { cvPickAll(); return }
       if (name === 'pick-delete') { cvPickDelete(); return }
+      if (name === 'pick-fav') { cvPickFav(); return }
       // 面板里剩下的几项点了不关面板：它们什么都没做，关掉会假装成「操作已完成」
       if (name === 'todo') { showToast(CV_TODO); return }
     }
@@ -2076,7 +2081,7 @@ function cvDropMsgs(ids) {
   return gone
 }
 
-// ===== 菜单里的三项真动作 =====
+// ===== 菜单里那几项真动作 =====
 // 转账卡上没有正文，复制的是金额加留言 —— 复制一张空白只会像是复制失败了。
 // 位置卡的 text 就是地点，再把详细地址接上，复制出去才是一条能直接发给别人的地址。
 // 链接卡同理，复制的是站名加地址 —— 正文是打开之后才看的东西，不跟着走
@@ -2101,6 +2106,18 @@ function cvMenuQuote() {
   if (!m) return
   cvSetQuote({ id: m.id, me: m.me, text: cvQuoteText(m) })
   _cvInputEl.focus()
+}
+
+// 收藏存的是快照，落进去之后这条再撤回、再删都不影响收藏。
+// 提示与判重都由 cfAdd() 自己弹，这里不复述
+function cvMenuFav() {
+  var m = cvFind(_cvMenuMsgId)
+  cvCloseMenu()                              // 这一项真的做了事，收起菜单
+  if (!m) return
+
+  var c = ctFindContact(_cvId)
+  if (!c) return                             // 好友在别处被删了，收藏认不出这是谁的话
+  cfAdd(c, [m])
 }
 
 function cvMenuDelete() {
@@ -2358,6 +2375,31 @@ function cvPickAll() {
 function cvPickDelete() {
   if (_cvPickBarEl.classList.contains('is-idle')) return   // 一条都没勾，这颗键是压暗的
   if (cvDropMsgs(_cvPicked)) cvExitPick()
+}
+
+// 勾上的那几条，按会话里的先后顺序取 —— 收藏出来的是一串对话，
+// 顺序乱了就读不成话了。勾选记的是 { id: true }，本身不带顺序
+function cvPickedMsgs() {
+  var list = cvList(_cvId)
+  var out = []
+  for (var i = 0; i < list.length; i++) {
+    if (_cvPicked[list[i].id] === true) out.push(list[i])
+  }
+  return out
+}
+
+// 勾了一条就是收藏那一条，勾了多条才收成一串聊天记录 ——
+// 判断在 chat-fav.js 里按条数走，这里只管把消息按顺序递过去。
+// 收完就退出多选：这一批已经处理完了，留在这个状态里没有意义
+function cvPickFav() {
+  if (_cvPickBarEl.classList.contains('is-idle')) return   // 一条都没勾，这颗键是压暗的
+
+  var c = ctFindContact(_cvId)
+  if (!c) return                             // 好友在别处被删了，收藏认不出这是谁的话
+
+  var msgs = cvPickedMsgs()
+  if (!msgs.length) return
+  if (cfAdd(c, msgs)) cvExitPick()
 }
 
 // 底栏整块的实测高度。引用条贴在底栏上沿、与它是一体的，露着时要一起算进去 ——

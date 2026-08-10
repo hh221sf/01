@@ -489,7 +489,7 @@ function ctMePanelHtml() {
          '</section>'
 }
 
-// 收藏与动态本期没有数据源，恒为 0，只有好友那一档会跟着通讯录变
+// 动态本期没有数据源，恒为 0；好友跟着通讯录变，收藏跟着 chat-fav.js 那份存储变
 function ctMeStatHtml(key, label) {
   return '<div class="ct-me-stat">' +
            '<span class="ct-me-stat-num" data-stat="' + key + '">0</span>' +
@@ -1314,6 +1314,7 @@ function ctLogout() {
   storeRemove(CT_ACCOUNT_KEY)
   storeRemove(CT_CONTACTS_KEY)
   cvClearAll()                               // 聊天记录跟着账号一起走
+  cfClearAll()                               // 收藏同理，它收的就是那些聊天记录
   _ctAccount = null
   _ctContacts = []
 
