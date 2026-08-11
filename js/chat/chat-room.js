@@ -87,6 +87,13 @@ var CV_LINK_URL_MAX = 200
 var CV_LINK_TEXT_MAX = 500
 var CV_LINK_REAL = '真实链接还没接入'       // 选择弹窗里「真实链接」那一项点了只说这一句
 
+// 照片。照片内容是手打的字，存在 text 里；图本身是同一张占位图，见 PROMPT/21_聊天会话页.md §16。
+// 占位图的路径不写进消息 —— 存了的话换图要迁移全部历史消息
+var CV_PHOTO_SRC = 'icon/ava/01chat.png'
+var CV_PHOTO_SUM = '[照片]'
+var CV_PHOTO_EYEBROW = 'PHOTO'
+var CV_PHOTO_TEXT_MAX = 500
+
 // 撤回。撤回**不删内容**：原文连同 kind 与各自那几个字段照旧留在存储里，
 // 只多挂一个 rc 标记与撤回时刻，列表上折成一行提示，点提示再把原文摊开看。
 // 真实 IM 那种「撤回即销毁」在这里没有意义 —— 本站只有自己一个人，
@@ -103,7 +110,8 @@ var CV_RC_AT = '撤回于 '
 
 // 详情弹窗顶上那枚小标：撤回之后列表上看不出这原本是条什么，先说清是哪一种
 var CV_RC_KIND = {
-  text: '文字消息', voice: '语音消息', transfer: '转账', location: '位置', link: '链接'
+  text: '文字消息', voice: '语音消息', transfer: '转账', location: '位置',
+  link: '链接', photo: '照片'
 }
 
 // 转账卡与详情弹窗里的状态文案。同一条转账在两处措辞不同：
@@ -118,14 +126,14 @@ var CV_PAY_VIEW = {
 }
 
 // 底栏加号弹出的面板，一行四个、按数组顺序排。
-// 带 act 的「语音」「转账」「位置」「链接」是真的，其余仍是壳、点了只弹一句提示，
+// 带 act 的「语音」「转账」「照片」「位置」「链接」是真的，其余仍是壳、点了只弹一句提示，
 // 之后接真功能时给各项补上 act 即可，排布不用动
 var CV_MORE = [
   { name: '重回',     icon: 'refresh' },
   { name: '语音',     icon: 'mic', act: 'voice-open' },
   { name: '转账',     icon: 'transfer-h', act: 'pay-new' },
   { name: '表情',     icon: 'file-smile' },
-  { name: '照片',     icon: 'camera' },
+  { name: '照片',     icon: 'camera', act: 'photo-new' },
   { name: '相册',     icon: 'gallery3' },
   { name: '语音通话', icon: 'phone' },
   { name: '视频通话', icon: 'video' },
@@ -236,6 +244,12 @@ var _cvLinkUrlEl = null
 var _cvLinkTextEl = null
 var _cvLinkSendEl = null
 var _cvLinkViewEl = null
+var _cvPhotoModalEl = null       // 写照片弹窗
+var _cvPhotoTextEl = null
+var _cvPhotoSendEl = null
+var _cvPhotoViewEl = null        // 照片详情弹窗
+var _cvPtTextEl = null
+var _cvPtTimeEl = null
 var _cvRcViewEl = null           // 撤回详情弹窗
 var _cvRcKindEl = null
 var _cvRcBodyEl = null
@@ -259,9 +273,10 @@ var _cvSrFinal = ''              // 本次开录累计的最终结果
 var _cvSrErr = false             // 已经因为出错弹过提示，onend 不再重复弹
 
 // ===== 数据归一化 =====
-// 只认这四个特例，其余（含没有这个字段的旧数据）一律当文字
+// 只认这五个特例，其余（含没有这个字段的旧数据）一律当文字
 function cvKind(k) {
-  return k === 'voice' || k === 'transfer' || k === 'location' || k === 'link' ? k : 'text'
+  return k === 'voice' || k === 'transfer' || k === 'location' ||
+         k === 'link' || k === 'photo' ? k : 'text'
 }
 
 // 存下来的金额换成合法的「分」。非法一律 0，调用方拿它当「这条转账不成立」
@@ -382,6 +397,8 @@ function cvSummary(m) {
   if (m.kind === 'transfer') return CV_PAY_SUM + ' ' + CV_PAY_SIGN + cvPayText(m.amt)
   if (m.kind === 'location') return CV_LOC_SUM + ' ' + m.text
   if (m.kind === 'link') return CV_LINK_SUM + ' ' + m.text
+  // 照片只显示占位：那条消息在页面上本来就是看图的，把内容摊在列表上与语音同一个理由
+  if (m.kind === 'photo') return CV_PHOTO_SUM
   return m.text
 }
 
@@ -622,6 +639,8 @@ function buildChatRoomPage() {
     cvLinkPickHtml() +
     cvLinkModalHtml() +
     cvLinkDetailHtml() +
+    cvPhotoModalHtml() +
+    cvPhotoViewHtml() +
     cvRcViewHtml()
 
   app.appendChild(el)
@@ -681,6 +700,12 @@ function buildChatRoomPage() {
   _cvLkUrlEl = el.querySelector('.cv-lk-url')
   _cvLkTextEl = el.querySelector('.cv-lk-text')
   _cvLkTimeEl = el.querySelector('.cv-lk-time')
+  _cvPhotoModalEl = el.querySelector('.cv-photo-modal')
+  _cvPhotoTextEl = el.querySelector('.cv-photo-text-input')
+  _cvPhotoSendEl = el.querySelector('.cv-photo-send')
+  _cvPhotoViewEl = el.querySelector('.cv-photo-view')
+  _cvPtTextEl = el.querySelector('.cv-pt-text')
+  _cvPtTimeEl = el.querySelector('.cv-pt-time')
   _cvRcViewEl = el.querySelector('.cv-rc-view')
   _cvRcKindEl = el.querySelector('.cv-rc-kind')
   _cvRcBodyEl = el.querySelector('.cv-rc-body')
@@ -1003,6 +1028,52 @@ function cvLinkDetailHtml() {
          '</div>'
 }
 
+// 加号面板里「照片」弹出的写照片弹窗：居中卡片，骨架与写链接那张同一套。
+// 「生成图片」本期是壳（data-act="todo"）：还没接图像生成，
+// 接的时候把这颗的 act 换掉即可，弹窗里其余部分与数据结构都不用动
+function cvPhotoModalHtml() {
+  return '<div class="api-modal cv-photo-modal" hidden>' +
+           '<div class="api-modal-scrim" data-act="photo-close"></div>' +
+           '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="拍照">' +
+             cvModalHeadHtml(CV_PHOTO_EYEBROW, '拍照', 'photo-close') +
+             '<div class="cv-photo-shot">' +
+               '<img class="cv-photo-shot-img" src="' + CV_PHOTO_SRC + '" alt="">' +
+             '</div>' +
+             '<div class="cv-photo-text-field">' +
+               '<textarea class="cv-photo-text-input" rows="3" maxlength="' + CV_PHOTO_TEXT_MAX + '"' +
+                        ' aria-label="照片内容" placeholder="用文字描述这张照片"' +
+                        ' autocomplete="off" autocorrect="off" spellcheck="false"></textarea>' +
+             '</div>' +
+             '<button class="cv-photo-make" type="button" data-act="todo">' +
+               '<re-icon icon="wand3" size="17"></re-icon>' +
+               '<span>生成图片</span>' +
+             '</button>' +
+             '<div class="api-modal-foot">' +
+               '<div class="api-modal-acts">' +
+                 '<button class="api-modal-btn" type="button" data-act="photo-close">取消</button>' +
+                 '<button class="api-modal-btn is-solid cv-photo-send is-idle" type="button" data-act="photo-send">发送</button>' +
+               '</div>' +
+             '</div>' +
+           '</div>' +
+         '</div>'
+}
+
+// 点照片气泡弹出的详情弹窗：标题条 → 时间 → 大图 → 照片内容。
+// 没有可按出结果的动作，底部不留按钮 —— 收起来走右上那颗叉或遮罩
+function cvPhotoViewHtml() {
+  return '<div class="api-modal cv-photo-view" hidden>' +
+           '<div class="api-modal-scrim" data-act="pt-close"></div>' +
+           '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="照片详情">' +
+             cvModalHeadHtml(CV_PHOTO_EYEBROW, '照片详情', 'pt-close') +
+             '<div class="cv-pt-time"></div>' +
+             '<div class="cv-pt-shot">' +
+               '<img class="cv-pt-img" src="' + CV_PHOTO_SRC + '" alt="">' +
+             '</div>' +
+             '<div class="cv-pt-text scroll-area"></div>' +
+           '</div>' +
+         '</div>'
+}
+
 // 点列表上那行撤回提示弹出的详情弹窗：标题条走 .is-bar 那一套（上英文小标、
 // 下中文标题、右边一颗叉），卡里往下是「这原本是哪一种消息」的小标、
 // 发送与撤回两个时刻并排一行、原文本身。
@@ -1064,6 +1135,11 @@ function cvBindEvents(el) {
       if (name === 'link-send') { cvLinkSend(); return }
       if (name === 'link-open') { cvLinkTap(act); return }
       if (name === 'lv2-close') { cvCloseLinkView(); return }
+      if (name === 'photo-new') { cvOpenPhoto(); return }
+      if (name === 'photo-close') { cvClosePhoto(); return }
+      if (name === 'photo-send') { cvPhotoSend(); return }
+      if (name === 'photo-open') { cvPhotoTap(act); return }
+      if (name === 'pt-close') { cvClosePhotoView(); return }
       if (name === 'more-open') { cvOpenMore(); return }
       if (name === 'more-close') { cvCloseMore(); return }
       if (name === 'menu-close') { cvCloseMenu(); return }
@@ -1094,6 +1170,9 @@ function cvBindEvents(el) {
   // 站名与地址缺哪个都发不出去，正文是选填的，不参与
   _cvLinkNameEl.addEventListener('input', cvLinkPaint)
   _cvLinkUrlEl.addEventListener('input', cvLinkPaint)
+
+  // 照片内容是这条消息唯一的一件，空着就发不出去
+  _cvPhotoTextEl.addEventListener('input', cvPhotoPaint)
 
   // 非法字符当场剔掉。回写 value 会把光标顶到末尾，但只在真敲进非法字符时才发生，
   // 那一下光标本来就在末尾
@@ -1257,6 +1336,7 @@ function cvRowHtml(m, first, last, avatar) {
   else if (m.kind === 'transfer') bubble = cvPayHtml(m)
   else if (m.kind === 'location') bubble = cvLocHtml(m)
   else if (m.kind === 'link') bubble = cvLinkHtml(m)
+  else if (m.kind === 'photo') bubble = cvPhotoHtml()
   else bubble = '<span class="cv-bubble">' + escapeHtml(m.text) + '</span>'
 
   // 引用块摆在气泡**上面**、与它是兄弟不是父子：被引的那句不是这条消息的内容，
@@ -1768,6 +1848,77 @@ function cvCloseLinkView() {
   ctHideModal(_cvLinkViewEl)
 }
 
+// ===== 照片 =====
+// 气泡里只有那张占位图，照片内容不摊在列表上 —— 摊出来这条就成了一段文字，不再像照片。
+// alt 留空：图与内容无关，读出「一张占位图」只会更绕，内容在详情弹窗里给全
+function cvPhotoHtml() {
+  return '<span class="cv-bubble cv-photo" data-act="photo-open">' +
+           '<img class="cv-photo-img" src="' + CV_PHOTO_SRC + '" alt="">' +
+         '</span>'
+}
+
+function cvPhotoTap(card) {
+  // 长按刚弹出菜单时抬手也会补一次 click，这一下不能顺手把详情开出来
+  if (!_cvMenuModalEl.hidden) return
+
+  var row = card.closest('.cv-row')
+  if (!row) return
+  var m = cvFind(row.getAttribute('data-id'))
+  if (!m || m.kind !== 'photo') return
+
+  cvOpenPhotoView(m)
+}
+
+// ===== 写照片弹窗 =====
+function cvOpenPhoto() {
+  cvCloseMore()                              // 它是加号面板的下级，这一项真的做了事，面板该收起
+  _cvInputEl.blur()                          // 底栏那个输入框的软键盘不能压着弹窗
+
+  _cvPhotoTextEl.value = ''
+  cvPhotoPaint()
+  ctShowModal(_cvPhotoModalEl)
+}
+
+function cvClosePhoto() {
+  ctHideModal(_cvPhotoModalEl)
+}
+
+function cvPhotoPaint() {
+  if (_cvPhotoTextEl.value.trim()) _cvPhotoSendEl.classList.remove('is-idle')
+  else _cvPhotoSendEl.classList.add('is-idle')
+}
+
+function cvPhotoSend() {
+  var text = _cvPhotoTextEl.value.trim()
+  if (!text) return                          // 空着时发送键是压暗的，点了不发
+
+  var c = ctFindContact(_cvId)
+  if (!c) return                             // 好友在别处被删了，这条不该再落进去
+
+  if (!cvPush(_cvId, true, text, 'photo', null)) {
+    showToast(CV_PUSH_FAIL)
+    return
+  }
+
+  cvClosePhoto()
+  cvRenderList(ctFace(c))
+  cvScrollBottom()
+}
+
+// ===== 照片详情弹窗 =====
+function cvOpenPhotoView(m) {
+  // 内容是用户打进来的字，用 textContent 不用 innerHTML
+  _cvPtTextEl.textContent = m.text
+  _cvPtTextEl.scrollTop = 0                  // 上一条看到一半的位置不能留给下一条
+  _cvPtTimeEl.textContent = cvDayText(m.at) + ' ' + cvClock(m.at)
+
+  ctShowModal(_cvPhotoViewEl)
+}
+
+function cvClosePhotoView() {
+  ctHideModal(_cvPhotoViewEl)
+}
+
 // ===== 输入与发送 =====
 // 先归零再按 scrollHeight 量：不归零的话内容变短时量到的还是上一次的高度，只会越长越高
 function cvAutoGrow() {
@@ -2255,6 +2406,7 @@ function cvRcRows(m) {
   }
   if (m.kind === 'location') return [['地点', m.text], ['详细地址', m.addr]]
   if (m.kind === 'link') return [['网站', m.text], ['地址', m.url], ['内容', m.desc]]
+  if (m.kind === 'photo') return [['照片内容', m.text]]
   return [['', m.text]]
 }
 
@@ -2424,6 +2576,8 @@ function openChatRoom(contactId) {
   cvCloseLinkPick()
   cvCloseLink()
   cvCloseLinkView()
+  cvClosePhoto()
+  cvClosePhotoView()
   cvCloseRcView()
 
   _cvEl.setAttribute('aria-hidden', 'false')
@@ -2452,6 +2606,8 @@ function closeChatRoom() {
   cvCloseLinkPick()
   cvCloseLink()
   cvCloseLinkView()
+  cvClosePhoto()
+  cvClosePhotoView()
   cvCloseRcView()
   cvStopPlay()                               // 播放的计时器不能跟着页面滑走还挂着
   cvStopHit()                                // 高亮的计时器同理
