@@ -2,33 +2,72 @@
 // 设计与理由见 PROMPT/25_音乐页.md
 // 四张页面（主页 / 歌单详情 / 搜索 / 播放器）+ 一条迷你播放条 + 一层弹窗，
 // 首次打开时一次全建出来，之后常驻 DOM 复用，关闭时不 remove()。
+// 主页自己分「首页 / 我的」两个面板，底栏切换，两个面板同在一张 .mu-page 里。
 //
-// 依赖：store.js（歌单 / 喜欢 / 最近播放三份存储）、home.js（escapeHtml / showToast）。
-// 因此本文件必须排在这两个之后加载。反过来 home.js 的 openApp() 会调本文件的
+// 依赖：store.js（存储）、home.js（escapeHtml / showToast）、profile.js（pfAvatar 洗头像）、
+// avatar-picker.js（openAvatarPicker）、music-net.js（网易云 / meting 两个接口）。
+// 因此本文件必须排在这五个之后加载。反过来 home.js 的 openApp() 会调本文件的
 // openMusicPage()，那是点击期才发生的调用，解析期不依赖。
 //
-// 曲库是写死的常量，没有音频文件：播放由一个 250ms 的心跳推进进度，
-// 到时长就自动切下一首。这是有意的 —— 详见设计文档《为什么是模拟播放》。
+// 播放分两条路，由曲目有没有 nid（网易云 id）决定：
+//   有 nid  →  <audio> 放 meting 的真实音频，进度来自 timeupdate
+//   没有    →  250ms 的心跳推进进度，到时长自动切下一首
+// 内置那两首是虚构占位、没有音源，走的是后一条 —— 详见设计文档《为什么是模拟播放》。
 
 var MU_KEY_LISTS = 'music.playlists'
 var MU_KEY_LIKES = 'music.likes'
 var MU_KEY_RECENT = 'music.recent'
+var MU_KEY_ME = 'music.profile'
+var MU_KEY_TRACKS = 'music.tracks'    // 网络来的曲目快照，歌单与最近播放靠它认人
+var MU_KEY_SESS = 'music.session'     // 登录态：无 cookie 登录换回来的那串凭据
 
 var MU_SLIDE = 300            // 与 css/music.css 里页面滑入的 0.3s 对齐
 var MU_TICK = 250             // 播放心跳，与 .mu-bar-prog 的 width 过渡同步
-var MU_RECENT_MAX = 12
+var MU_RECENT_MAX = 5
 var MU_NAME_MAX = 24
 var MU_DESC_MAX = 40
+var MU_NICK_MAX = 16
+var MU_SIGN_MAX = 40
 var MU_PREV_BACK = 3          // 上一首：播过这么多秒之后先退回本曲开头
 
 var MU_LIKED_ID = 'liked'     // 「我喜欢」是虚拟歌单，存在 MU_KEY_LIKES 里，不进歌单表
 var MU_LIKED_NAME = '我喜欢'
 
-var MU_SEARCH_NOTE = '在线曲库还没有接入，这里搜的是本机曲库'
-var MU_PLAY_NOTE = '本机曲库是示例数据，播放进度为模拟'
+var MU_NICK_EMPTY = '曲奇ovo'
+var MU_SIGN_EMPTY = '音乐日记☆'
+var MU_SEARCH_NOTE = '搜索结果来自网易云音乐'
+var MU_PLAY_NOTE = '内置歌曲为固定曲目，登录即可获取实时推荐'
+var MU_UPLOAD_NOTE = '上传 MP3 还没接入，本期只有入口'
+var MU_RADIO_EMPTY = '电台还没有内容\n以后从这里进电台节目'
+var MU_LIST_EMPTY = '这张歌单还是空的\n从首页的推荐里加，或者上传自己的 MP3'
 
-// ===== 曲库 =====
-// 全部为虚构曲目，不指向任何真实作品。dur 是秒
+// 扫码登录那张卡上的状态文案，键是中转透传的网易云状态码
+var MU_QR_TEXT = {}
+MU_QR_TEXT[MU_QR_WAIT] = '使用网易云音乐 App 扫码'
+MU_QR_TEXT[MU_QR_SCANNED] = '等待手机确认登录'
+MU_QR_TEXT[MU_QR_EXPIRED] = '二维码过期了，请点击刷新'
+
+// ===== 主页两个面板 =====
+// 底栏两项，与聊天页的 .ct-nav 同一套做法
+var MU_PANELS = ['home', 'me']
+var MU_PANEL_META = {
+  home: { title: '音乐', eyebrow: 'MUSIC' },
+  me:   { title: '我的', eyebrow: 'ME' }
+}
+var MU_NAV = [
+  { id: 'home', label: 'home', icon: 'music-note' },
+  { id: 'me',   label: 'me',   icon: 'user' }
+]
+var MU_ME_TABS = ['lists', 'radio']
+
+// 每日推荐大卡上那个日期，只取月份缩写
+var MU_MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
+                 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
+
+// ===== 内置曲目 =====
+// 全部为虚构曲目，不指向任何真实作品。dur 是秒，没有 nid 与 pic ——
+// 没有 nid 就没有音源，走模拟播放；没有 pic 就用图标封面。
+// 未登录时首页推荐摆的就是这两首
 var MU_SONGS = [
   { id: 's01', name: '晚风收音机', artist: '梧桐街', album: '夜航班', dur: 214 },
   { id: 's02', name: '楼下便利店', artist: '梧桐街', album: '夜航班', dur: 242 }
@@ -44,6 +83,9 @@ var MU_ICON_LIKED = 'heart'           // 「我喜欢」
 var _muLists = null           // 用户歌单，null 表示还没从存储里读过
 var _muLikes = null           // 「我喜欢」的曲目 id
 var _muRecent = null          // 最近播放，最新的排最前
+var _muMe = null              // 「我的」资料：头像 / 昵称 / 签名
+var _muSess = null            // 登录态 {cookie, uid, nick, avatar}，空对象表示没登录
+var _muTracks = null          // 曲目表 id -> song，内置两首打底，网络来的往里塞
 var _muSeq = 0
 
 // ===== 播放 =====
@@ -56,15 +98,30 @@ var _muShuffle = false
 var _muRepeat = 'off'         // off | all | one
 var _muTimer = null
 var _muLastTs = 0
+var _muAudio = null           // 唯一那个 <audio>，懒建。只有带 nid 的曲目用得上
 var _muSeeking = false        // 拖进度条期间心跳不许回写滑块
 
 // ===== 页面状态 =====
+var _muPanel = 'home'         // 主页当前面板，home | me
+var _muMeTab = 'lists'        // 「我的」里的分段，lists | radio
+var _muReco = []              // 首页推荐的曲目 id，「换一批」重新洗一次
 var _muListId = ''            // 歌单详情页正对着的那个
 var _muSongId = ''            // 单曲弹窗正对着的那首
 var _muNameMode = ''          // new | rename，两用同一张弹窗
 var _muNameForSong = false    // 这次新建是从「加入歌单」那条路来的，建完要顺手把歌放进去
+var _muMeAvatar = ''          // 编辑资料弹窗里的头像草稿，点保存才落盘
 var _muQuery = ''
 var _muHomeTimer = null
+
+// 扫码登录
+var _muQrKey = ''
+var _muQrTimer = null
+var _muQrBornAt = 0
+var _muQrSeq = 0              // 每开一次弹窗 +1，上一轮飞在路上的轮询全部判废
+
+// 搜索：远端结果是异步回来的，回来时用户可能已经改词了，用序号判废
+var _muSearchSeq = 0
+var _muSearchHits = []        // 上一次远端搜到的曲目，渲染与播放都读它
 
 var _muEl = null
 var _muListEl = null
@@ -109,6 +166,7 @@ function muNormalizeList(raw) {
     name: name.slice(0, MU_NAME_MAX),
     desc: muStr(raw.desc).trim().slice(0, MU_DESC_MAX),
     songs: muNormalizeIds(raw.songs),
+    pic: muNetHttps(raw.pic),                // 从网易云导入的歌单带封面图，本地建的没有
     at: typeof raw.at === 'number' && isFinite(raw.at) ? raw.at : Date.now()
   }
 }
@@ -126,11 +184,107 @@ function muNormalizeLists(raw) {
   return out
 }
 
+// 曲目：从存储里读回来的一律不能信，字段缺了就补默认值。
+// 没有 nid 的一律丢掉 —— 内置那两首由 MU_SONGS 打底，存储里不该再有第三种来源
+function muNormalizeTrack(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  var nid = muStr(raw.nid)
+  var id = muStr(raw.id)
+  if (!nid || !id) return null
+  return {
+    id: id,
+    nid: nid,
+    name: muStr(raw.name) || '未命名',
+    artist: muStr(raw.artist) || '未知歌手',
+    album: muStr(raw.album),
+    dur: typeof raw.dur === 'number' && isFinite(raw.dur) && raw.dur > 0 ? Math.round(raw.dur) : 0,
+    pic: muNetHttps(raw.pic)
+  }
+}
+
+// 内置两首先打底，再盖上存储里的网络曲目
+function muNormalizeTracks(raw) {
+  var map = {}
+  for (var i = 0; i < MU_SONGS.length; i++) map[MU_SONGS[i].id] = MU_SONGS[i]
+  if (muIsArray(raw)) {
+    for (var j = 0; j < raw.length; j++) {
+      var t = muNormalizeTrack(raw[j])
+      if (t) map[t.id] = t
+    }
+  }
+  return map
+}
+
+// 登录态。cookie 是无 cookie 登录换回来的凭据串，缺了就等于没登录
+function muNormalizeSess(raw) {
+  var src = raw && typeof raw === 'object' ? raw : {}
+  var cookie = muStr(src.cookie)
+  if (!cookie || !muStr(src.uid)) return {}
+  return {
+    cookie: cookie,
+    uid: muStr(src.uid),
+    nick: muStr(src.nick),
+    avatar: muNetHttps(src.avatar)
+  }
+}
+
+// 头像洗一遍复用角色档案页那一套：只认普通地址和图片 Data URL
+function muNormalizeMe(raw) {
+  var src = raw && typeof raw === 'object' ? raw : {}
+  return {
+    avatar: pfAvatar(src.avatar),
+    nick: muStr(src.nick).trim().slice(0, MU_NICK_MAX),
+    sign: muStr(src.sign).trim().slice(0, MU_SIGN_MAX)
+  }
+}
+
 // ===== 读写 =====
+// 曲目表必须最先读：muNormalizeIds() 会把认不出的曲目 id 丢掉，
+// 曲目还没装载时读歌单，整份歌单会被清空
 function muLoad() {
+  if (_muTracks === null) _muTracks = muNormalizeTracks(storeGet(MU_KEY_TRACKS, null))
+  if (_muSess === null) _muSess = muNormalizeSess(storeGet(MU_KEY_SESS, null))
   if (_muLists === null) _muLists = muNormalizeLists(storeGet(MU_KEY_LISTS, null))
   if (_muLikes === null) _muLikes = muNormalizeIds(storeGet(MU_KEY_LIKES, null))
   if (_muRecent === null) _muRecent = muNormalizeIds(storeGet(MU_KEY_RECENT, null))
+  if (_muMe === null) _muMe = muNormalizeMe(storeGet(MU_KEY_ME, null))
+}
+
+function muLoggedIn() {
+  return !!(_muSess && _muSess.cookie)
+}
+
+// 曲目表只存网络来的：内置那两首每次由 MU_SONGS 打底，存进去只是白占地方
+function muSaveTracks() {
+  var out = []
+  for (var id in _muTracks) {
+    if (!_muTracks.hasOwnProperty(id)) continue
+    if (_muTracks[id].nid) out.push(_muTracks[id])
+  }
+  storeSet(MU_KEY_TRACKS, out)
+}
+
+// 注册一批曲目并落盘。歌单 / 最近播放存的都只是 id，认人全靠这张表 ——
+// 漏了这一步的表现是：刷新页面后导入的歌单变成空的
+function muPutTracks(songs) {
+  for (var i = 0; i < songs.length; i++) {
+    var s = songs[i]
+    if (!s || !s.id) continue
+    // 时长后补：meting 搜出来的曲目 dur 是 0，播过一次拿到真实时长后不能被覆盖回去
+    var old = _muTracks[s.id]
+    if (old && old.dur && !s.dur) s.dur = old.dur
+    _muTracks[s.id] = s
+  }
+  muSaveTracks()
+}
+
+function muSaveSess(next) {
+  if (!storeSet(MU_KEY_SESS, next)) {
+    showToast('保存失败，浏览器不允许本地存储')
+    return false
+  }
+  _muSess = next
+  return true
 }
 
 // 写失败就把内存改回去：内存里保持干净，不能假装存下了
@@ -158,18 +312,26 @@ function muSaveRecent(next) {
   storeSet(MU_KEY_RECENT, next)
 }
 
-function muSongById(id) {
-  for (var i = 0; i < MU_SONGS.length; i++) {
-    if (MU_SONGS[i].id === id) return MU_SONGS[i]
+function muSaveMe(next) {
+  if (!storeSet(MU_KEY_ME, next)) {
+    showToast('保存失败，浏览器不允许本地存储')
+    return false
   }
-  return null
+  _muMe = next
+  return true
+}
+
+function muSongById(id) {
+  if (!id || !_muTracks) return null
+  return _muTracks[id] || null
 }
 
 // 「我喜欢」在这里被拼成一个和用户歌单同形的对象，页面上下游都不用再判它是不是虚拟的。
 // fixed 的歌单不能改名、不能删
 function muListById(id) {
   if (id === MU_LIKED_ID) {
-    return { id: MU_LIKED_ID, name: MU_LIKED_NAME, desc: '', songs: _muLikes || [], at: 0, fixed: true }
+    return { id: MU_LIKED_ID, name: MU_LIKED_NAME, desc: '', songs: _muLikes || [],
+             pic: '', at: 0, fixed: true }
   }
   var list = _muLists || []
   for (var i = 0; i < list.length; i++) {
@@ -199,13 +361,26 @@ function muIsLiked(id) {
 }
 
 // ===== 小工具 =====
-// 封面是纯色底 + 一枚图标。图标不按 id 派生：曲目一律 MU_ICON_SONG，
-// 歌单走 muListIcon()。inner 用来叠「正在播放」的均衡器
-function muCoverHtml(sizeCls, iconSize, inner, icon) {
+// 封面两种形态：有真实封面图就摆图，没有就退回纯色底 + 一枚固定图标。
+// 图标不按 id 派生：曲目一律 MU_ICON_SONG，歌单走 muListIcon()。
+// inner 用来叠「正在播放」的均衡器
+function muCoverHtml(sizeCls, iconSize, inner, icon, pic) {
+  var face = pic
+    ? '<img class="mu-cover-img" src="' + escapeHtml(pic) + '" alt="" loading="lazy">'
+    : '<re-icon icon="' + (icon || MU_ICON_SONG) + '" size="' + iconSize + '"></re-icon>'
   return '<span class="mu-cover ' + sizeCls + '">' +
-           '<re-icon icon="' + (icon || MU_ICON_SONG) + '" size="' + iconSize + '"></re-icon>' +
+           face +
            (inner || '') +
          '</span>'
+}
+
+// 曲目封面：内置那两首没有 pic，仍然是图标
+function muSongCoverHtml(sizeCls, iconSize, s, inner) {
+  return muCoverHtml(sizeCls, iconSize, inner, MU_ICON_SONG, s && s.pic)
+}
+
+function muListCoverHtml(sizeCls, iconSize, p, inner) {
+  return muCoverHtml(sizeCls, iconSize, inner, muListIcon(p), p && p.pic)
 }
 
 function muListIcon(p) {
@@ -294,7 +469,9 @@ function buildMusicApp() {
     muAddModalHtml() +
     muNameModalHtml() +
     muDelModalHtml() +
-    muPickModalHtml() +
+    muMeModalHtml() +
+    muQrModalHtml() +
+    muImportModalHtml() +
     muQueueModalHtml()
   app.appendChild(_muLayerEl)
 
@@ -316,10 +493,27 @@ function muMakePage(app, cls, html) {
 function muCacheEls() {
   _muEls = {
     homeBody: _muEl.querySelector('.mu-body'),
+    title: _muEl.querySelector('.api-title'),
+    eyebrow: _muEl.querySelector('.api-subtitle'),
+    searchBtn: _muEl.querySelector('[data-act="go-search"]'),
+    menuBtn: _muEl.querySelector('.mu-header [data-act="me-menu"]'),
     recentSec: _muEl.querySelector('[data-sec="recent"]'),
     rail: _muEl.querySelector('.mu-rail'),
+    reco: _muEl.querySelector('[data-box="reco"]'),
+    recoEmpty: _muEl.querySelector('[data-box="reco-empty"]'),
+    homeNote: _muEl.querySelector('[data-box="home-note"]'),
+    dailyDay: _muEl.querySelector('.mu-daily-day'),
+    dailyMon: _muEl.querySelector('.mu-daily-mon'),
+    dailySub: _muEl.querySelector('.mu-daily-sub'),
     lists: _muEl.querySelector('[data-box="lists"]'),
-    songs: _muEl.querySelector('[data-box="songs"]'),
+    meFace: _muEl.querySelector('.mu-me-face img'),
+    meNick: _muEl.querySelector('.mu-me-nick'),
+    meSign: _muEl.querySelector('.mu-me-sign'),
+    meTabs: _muEl.querySelector('.mu-me-tabs'),
+    panels: muNodeList(_muEl.querySelectorAll('.mu-panel')),
+    mePanels: muNodeList(_muEl.querySelectorAll('.mu-me-panel')),
+    meTabBtns: muNodeList(_muEl.querySelectorAll('.api-tab[data-metab]')),
+    navItems: muNodeList(_muEl.querySelectorAll('[data-go]')),
 
     listBody: _muListEl.querySelector('.mu-body'),
     listHero: _muListEl.querySelector('[data-box="hero"]'),
@@ -349,6 +543,8 @@ function muCacheEls() {
     barProg: _muBarEl.querySelector('.mu-bar-prog'),
 
     songModal: _muLayerEl.querySelector('.mu-song-modal'),
+    songModalEyebrow: _muLayerEl.querySelector('.mu-song-modal .api-modal-eyebrow'),
+    songModalTitle: _muLayerEl.querySelector('.mu-song-modal .api-modal-title'),
     songModalHead: _muLayerEl.querySelector('.mu-song-modal .mu-modal-song'),
     songModalOpts: _muLayerEl.querySelector('.mu-song-modal .mu-opts'),
     addModal: _muLayerEl.querySelector('.mu-add-modal'),
@@ -360,10 +556,17 @@ function muCacheEls() {
     descInput: _muLayerEl.querySelector('[data-field="desc"]'),
     delModal: _muLayerEl.querySelector('.mu-del-modal'),
     delText: _muLayerEl.querySelector('.mu-del-modal .mu-modal-text'),
-    pickModal: _muLayerEl.querySelector('.mu-pick-modal'),
-    pickInput: _muLayerEl.querySelector('.mu-pick-modal input'),
-    pickList: _muLayerEl.querySelector('.mu-pick-modal .mu-modal-list'),
-    pickTip: _muLayerEl.querySelector('.mu-pick-modal .mu-modal-tip'),
+    meModal: _muLayerEl.querySelector('.mu-me-modal'),
+    meAvatarImg: _muLayerEl.querySelector('.mu-me-avatar img'),
+    nickInput: _muLayerEl.querySelector('[data-field="nick"]'),
+    signInput: _muLayerEl.querySelector('[data-field="sign"]'),
+    qrModal: _muLayerEl.querySelector('.mu-qr-modal'),
+    qrImg: _muLayerEl.querySelector('.mu-qr-img'),
+    qrLoad: _muLayerEl.querySelector('.mu-qr-load'),
+    qrTip: _muLayerEl.querySelector('.mu-qr-tip'),
+    importModal: _muLayerEl.querySelector('.mu-import-modal'),
+    importList: _muLayerEl.querySelector('.mu-import-modal .mu-modal-list'),
+    importTip: _muLayerEl.querySelector('.mu-import-modal .mu-modal-tip'),
     queueModal: _muLayerEl.querySelector('.mu-queue-modal'),
     queueList: _muLayerEl.querySelector('.mu-queue-modal .mu-modal-list'),
     queueFrom: _muLayerEl.querySelector('.mu-queue-modal .api-modal-eyebrow')
@@ -371,15 +574,9 @@ function muCacheEls() {
 }
 
 // ===== 页面骨架 =====
-// roundInner 收的是图标标签本身而不是图标名：右上那颗圆钮里搜索是空心、
-// 更多是实心，字重不一样，传名字就得再加一个参数专门管它
-function muHeaderHtml(title, eyebrow, roundInner, roundAct, roundLabel) {
-  var round = roundInner
-    ? '<button class="mu-round" type="button" data-act="' + roundAct + '"' +
-             ' aria-label="' + escapeHtml(roundLabel) + '">' +
-        roundInner +
-      '</button>'
-    : ''
+// round 收的是整段按钮 HTML 而不是图标名：主页右上要摆两颗（首页面板是搜索、
+// 我的面板是笔），靠 hidden 互换，传名字表达不了这件事
+function muHeaderHtml(title, eyebrow, round) {
   return '<div class="mu-header">' +
            '<div class="api-header">' +
              '<button class="api-back" type="button" aria-label="返回">' +
@@ -389,37 +586,117 @@ function muHeaderHtml(title, eyebrow, roundInner, roundAct, roundLabel) {
                '<h1 class="api-title">' + escapeHtml(title) + '</h1>' +
                '<div class="api-subtitle">' + eyebrow + '</div>' +
              '</div>' +
-             round +
+             (round || '') +
            '</div>' +
          '</div>'
 }
 
+function muRoundHtml(act, label, inner, hidden) {
+  return '<button class="mu-round" type="button" data-act="' + act + '"' +
+                 ' aria-label="' + escapeHtml(label) + '"' + (hidden ? ' hidden' : '') + '>' +
+           inner +
+         '</button>'
+}
+
+// 主页：一条顶栏 + 两个面板 + 一条底栏。标题与右上圆钮跟着面板换，见 muSelectPanel()
 function muHomeHtml() {
-  return muHeaderHtml('音乐', 'MUSIC', '<re-icon icon="search" size="18"></re-icon>', 'go-search', '搜索') +
+  // 我的那颗是竖着的三点：没有现成的 more-v 图标，用 filled 的 more-h 转 90° 得到，
+  // 转角写在 .mu-more-v 上（见 css/music.css）
+  var round =
+    muRoundHtml('go-search', '搜索', '<re-icon icon="search" size="18"></re-icon>', false) +
+    muRoundHtml('me-menu', '更多', '<span class="mu-more-v">' + muMoreHtml(18) + '</span>', true)
+
+  return muHeaderHtml('音乐', 'MUSIC', round) +
          '<div class="mu-body scroll-area">' +
+           muHomePanelHtml() +
+           muMePanelHtml() +
+         '</div>' +
+         muNavHtml()
+}
+
+// 首页面板：每日推荐大卡 → 最近播放 → 推荐曲目。没有「全部曲目」那一节 ——
+// 曲库不再作为一份可浏览的清单露面，只作推荐的来源
+function muHomePanelHtml() {
+  return '<section class="mu-panel is-active" data-panel="home" aria-label="首页">' +
+           '<button class="mu-daily" type="button" data-act="daily-play">' +
+             '<span class="mu-daily-date">' +
+               '<span class="mu-daily-day"></span>' +
+               '<span class="mu-daily-mon"></span>' +
+             '</span>' +
+             '<span class="mu-daily-text">' +
+               '<span class="mu-daily-name">每日推荐</span>' +
+               '<span class="mu-daily-sub"></span>' +
+             '</span>' +
+             '<span class="mu-daily-go" aria-hidden="true">' + muIconHtml('play', 18) + '</span>' +
+           '</button>' +
+
            '<section data-sec="recent" hidden aria-label="最近播放">' +
              '<div class="api-section-label">Recently Played</div>' +
              '<div class="mu-rail"></div>' +
            '</section>' +
 
-           '<div class="mu-sec">' +
-             '<div class="api-section-label">Playlists</div>' +
-             '<button class="mu-sec-btn" type="button" data-act="list-new" aria-label="新建歌单">' +
-               '<re-icon icon="plus" size="16"></re-icon>' +
+           '<div class="api-section-label">Recommended</div>' +
+           '<div class="mu-rows" data-box="reco"></div>' +
+           '<div class="mu-empty" data-box="reco-empty" hidden></div>' +
+
+           '<div class="mu-note" data-box="home-note"></div>' +
+         '</section>'
+}
+
+// 我的面板：一张名片 + 一排分段。歌单与电台切同一块位置，电台本期是空的
+function muMePanelHtml() {
+  return '<section class="mu-panel" data-panel="me" aria-label="我的">' +
+           '<div class="mu-me-card">' +
+             '<button class="mu-me-face" type="button" data-act="me-edit" aria-label="编辑资料">' +
+               '<img src="' + PF_AVATAR_DEFAULT + '" alt="">' +
+             '</button>' +
+             '<div class="mu-me-text">' +
+               '<div class="mu-me-nick"></div>' +
+               '<div class="mu-me-sign"></div>' +
+             '</div>' +
+           '</div>' +
+
+           '<div class="api-tabs mu-me-tabs" role="tablist" style="--api-tab-n: 2; --api-tab-i: 0">' +
+             '<div class="api-tab-ind" aria-hidden="true"></div>' +
+             '<button class="api-tab is-active" type="button" role="tab" aria-selected="true"' +
+                     ' data-metab="lists">' +
+               '<re-icon icon="playlist" size="15"></re-icon><span>歌单</span>' +
+             '</button>' +
+             '<button class="api-tab" type="button" role="tab" aria-selected="false"' +
+                     ' data-metab="radio">' +
+               '<re-icon icon="soundwave" size="15"></re-icon><span>电台</span>' +
              '</button>' +
            '</div>' +
-           '<div class="mu-rows" data-box="lists"></div>' +
 
-           '<div class="api-section-label">All Tracks</div>' +
-           '<div class="mu-rows" data-box="songs"></div>' +
+           '<div class="mu-me-panel is-active" data-metab="lists">' +
+             '<div class="mu-rows" data-box="lists"></div>' +
+             '<button class="mu-act mu-me-add" type="button" data-act="list-new">' +
+               '<re-icon icon="plus" size="16"></re-icon>新建歌单' +
+             '</button>' +
+           '</div>' +
+           '<div class="mu-me-panel" data-metab="radio">' +
+             '<div class="mu-empty">' + escapeHtml(MU_RADIO_EMPTY) + '</div>' +
+           '</div>' +
+         '</section>'
+}
 
-           '<div class="mu-note">' + escapeHtml(MU_PLAY_NOTE) + '</div>' +
-         '</div>'
+function muNavHtml() {
+  var html = '<nav class="mu-nav" aria-label="音乐导航">'
+  for (var i = 0; i < MU_NAV.length; i++) {
+    var item = MU_NAV[i]
+    html += '<button class="mu-nav-item" type="button" data-go="' + item.id + '"' +
+                   ' aria-label="' + escapeHtml(MU_PANEL_META[item.id].title) + '">' +
+              '<re-icon icon="' + item.icon + '" size="22"></re-icon>' +
+              '<span class="mu-nav-label">' + item.label + '</span>' +
+            '</button>'
+  }
+  return html + '</nav>'
 }
 
 function muListPageHtml() {
   // 标题、头块与曲目都由 muFillList() 现填：歌单是用户建的，写不死在结构里
-  return muHeaderHtml('歌单', 'PLAYLIST', muMoreHtml(18), 'list-menu', '歌单操作') +
+  return muHeaderHtml('歌单', 'PLAYLIST',
+                      muRoundHtml('list-menu', '歌单操作', muMoreHtml(18), false)) +
          '<div class="mu-body scroll-area">' +
            '<div data-box="hero"></div>' +
            '<div class="api-section-label">Tracks</div>' +
@@ -429,7 +706,7 @@ function muListPageHtml() {
 }
 
 function muSearchPageHtml() {
-  return muHeaderHtml('搜索', 'SEARCH', '', '', '') +      // 搜索页右上不放圆钮
+  return muHeaderHtml('搜索', 'SEARCH', '') +              // 搜索页右上不放圆钮
          '<div class="mu-body scroll-area">' +
            '<div class="mu-search-box">' +
              '<re-icon icon="search" size="16"></re-icon>' +
@@ -541,7 +818,7 @@ function muBarHtml() {
 // 封面在 .mu-bar-inner 的最前面，与文字块分开写：整块的点击靶区是文字那颗按钮，
 // 封面只是图，跟着一起点没有意义
 function muBarArtHtml(song) {
-  return muCoverHtml('is-xs', 18, muNowMarkHtml(song.id))
+  return muSongCoverHtml('is-xs', 18, song, muNowMarkHtml(song.id))
 }
 
 // ===== 弹窗骨架 =====
@@ -634,17 +911,71 @@ function muDelModalHtml() {
          '</div>'
 }
 
-function muPickModalHtml() {
-  return '<div class="api-modal mu-pick-modal" hidden>' +
-           '<div class="api-modal-scrim" data-act="pick-close"></div>' +
-           '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="从曲库添加">' +
-             muModalHeadHtml('FROM LIBRARY', '从曲库添加', 'pick-close') +
-             '<div class="api-modal-search">' +
-               '<re-icon icon="search" size="14"></re-icon>' +
-               '<input type="search" placeholder="筛选曲库" aria-label="筛选曲库"' +
-                     ' autocomplete="off" autocorrect="off" autocapitalize="off"' +
-                     ' spellcheck="false" enterkeyhint="search">' +
+// 编辑资料：头像走公用的 avatar-picker，昵称与签名两个字段与新建歌单那张同形。
+// 三样都是草稿，点保存才落盘
+function muMeModalHtml() {
+  return '<div class="api-modal mu-me-modal" hidden>' +
+           '<div class="api-modal-scrim" data-act="me-close"></div>' +
+           '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="编辑资料">' +
+             muModalHeadHtml('PROFILE', '编辑资料', 'me-close') +
+             '<div class="mu-me-hero">' +
+               '<button class="mu-me-avatar" type="button" data-act="me-avatar" aria-label="更换头像">' +
+                 '<img src="' + PF_AVATAR_DEFAULT + '" alt="">' +
+               '</button>' +
              '</div>' +
+             '<div class="mu-name-field">' +
+               '<div class="mu-name-label">昵称</div>' +
+               '<div class="api-field-box">' +
+                 '<input class="api-input" type="text" data-field="nick" aria-label="昵称"' +
+                       ' placeholder="别人看到的名字" maxlength="' + MU_NICK_MAX + '"' +
+                       ' autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">' +
+               '</div>' +
+             '</div>' +
+             '<div class="mu-name-field">' +
+               '<div class="mu-name-label">签名</div>' +
+               '<div class="api-field-box">' +
+                 '<input class="api-input" type="text" data-field="sign" aria-label="签名"' +
+                       ' placeholder="一句话，挂在名字下面" maxlength="' + MU_SIGN_MAX + '"' +
+                       ' autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">' +
+               '</div>' +
+             '</div>' +
+             '<div class="api-modal-foot">' +
+               '<div class="api-modal-acts">' +
+                 '<button class="api-modal-btn" type="button" data-act="me-close">取消</button>' +
+                 '<button class="api-modal-btn is-solid" type="button" data-act="me-save">保存</button>' +
+               '</div>' +
+             '</div>' +
+           '</div>' +
+         '</div>'
+}
+
+// 扫码登录。二维码图由中转直接回 base64（qrimg=true），不引二维码库、不外链图片
+function muQrModalHtml() {
+  return '<div class="api-modal mu-qr-modal" hidden>' +
+           '<div class="api-modal-scrim" data-act="qr-close"></div>' +
+           '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="扫码登录">' +
+             muModalHeadHtml('LOGIN', '扫码登录', 'qr-close') +
+             '<div class="mu-qr-box">' +
+               '<img class="mu-qr-img" alt="登录二维码" hidden>' +
+               '<div class="mu-qr-load">正在取二维码…</div>' +
+             '</div>' +
+             '<div class="mu-qr-tip"></div>' +
+             '<div class="api-modal-foot">' +
+               '<div class="api-modal-acts">' +
+                 '<button class="api-modal-btn" type="button" data-act="qr-close">取消</button>' +
+                 '<button class="api-modal-btn is-solid" type="button" data-act="qr-new">换一张</button>' +
+               '</div>' +
+             '</div>' +
+           '</div>' +
+         '</div>'
+}
+
+// 导入歌单：列出网易云账号里的歌单，点一行整张抓下来存成本地歌单
+function muImportModalHtml() {
+  return '<div class="api-modal mu-import-modal" hidden>' +
+           '<div class="api-modal-scrim" data-act="import-close"></div>' +
+           '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="导入歌单">' +
+             muModalHeadHtml('IMPORT', '导入歌单', 'import-close') +
              '<div class="mu-modal-list scroll-area"></div>' +
              '<div class="mu-modal-tip" hidden></div>' +
            '</div>' +
@@ -677,12 +1008,11 @@ function muBindEvents() {
   _muSearchEl.querySelector('.api-back').addEventListener('click', muCloseSearchPage)
   _muPlayerEl.querySelector('.api-back').addEventListener('click', muClosePlayer)
 
-  // 曲库条数是两位数，搜索不加防抖 —— 防抖只会凭空增加输入延迟
-  _muEls.searchInput.addEventListener('input', function() {
-    _muQuery = this.value
-    muRenderSearch()
-  })
-  _muEls.pickInput.addEventListener('input', muRenderPick)
+  _muEls.searchInput.addEventListener('input', muOnSearchInput)
+
+  // 头像挂了退回默认图；error 不冒泡，只能用捕获
+  _muEl.addEventListener('error', muImgFallback, true)
+  _muLayerEl.addEventListener('error', muImgFallback, true)
 
   // 拖动中只更新读数，松手才真的跳 —— 拖的过程里心跳还在推进，两边会打架
   _muEls.range.addEventListener('input', function() {
@@ -698,6 +1028,20 @@ function muBindEvents() {
   _muEls.nameInput.addEventListener('keydown', function(e) {
     if (e.key === 'Enter') muSaveName()
   })
+  _muEls.nickInput.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') muSaveMeProfile()
+  })
+  _muEls.signInput.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') muSaveMeProfile()
+  })
+}
+
+function muImgFallback(e) {
+  var img = e.target
+  if (!img || img.tagName !== 'IMG') return
+  if (img.getAttribute('data-fallback') === '1') return   // 默认图也挂了，不能再换，否则死循环
+  img.setAttribute('data-fallback', '1')
+  img.src = PF_AVATAR_DEFAULT
 }
 
 function muOnKeydown(e) {
@@ -712,6 +1056,12 @@ function muOnClick(e) {
   var act = e.target.closest('[data-act]')
   if (act) { muHandleAction(act.getAttribute('data-act')); return }
 
+  var go = e.target.closest('[data-go]')
+  if (go) { muSelectPanel(go.getAttribute('data-go')); return }
+
+  var metab = e.target.closest('.api-tab[data-metab]')
+  if (metab) { muSelectMeTab(metab.getAttribute('data-metab')); return }
+
   var more = e.target.closest('[data-more]')
   if (more) { muOpenSongModal(more.getAttribute('data-more')); return }
 
@@ -721,11 +1071,11 @@ function muOnClick(e) {
   var list = e.target.closest('[data-mulist]')
   if (list) { muOpenListPage(list.getAttribute('data-mulist')); return }
 
-  var pick = e.target.closest('[data-pick]')
-  if (pick) { muAddToList(_muListId, pick.getAttribute('data-pick'), true); return }
-
   var into = e.target.closest('[data-into]')
   if (into) { muAddToList(into.getAttribute('data-into'), _muSongId, false); return }
+
+  var grab = e.target.closest('[data-grab]')
+  if (grab) { muImportList(grab.getAttribute('data-grab')); return }
 
   var jump = e.target.closest('[data-jump]')
   if (jump) { muJumpQueue(Number(jump.getAttribute('data-jump'))); return }
@@ -745,6 +1095,22 @@ function muHandleAction(act) {
   if (act === 'queue') { muOpenQueueModal(); return }
   if (act === 'queue-close') { muHideModal(_muEls.queueModal); return }
 
+  if (act === 'daily-play') { muPlayReco(); return }
+
+  if (act === 'me-menu') { muOpenMeMenu(); return }
+  if (act === 'me-edit') { muOpenMeModal(); return }
+  if (act === 'me-login') { muOpenQrModal(); return }
+  if (act === 'me-logout') { muLogout(); return }
+  if (act === 'me-import') { muOpenImportModal(); return }
+
+  if (act === 'qr-close') { muCloseQrModal(); return }
+  if (act === 'qr-new') { muQrStart(); return }
+  if (act === 'import-close') { muHideModal(_muEls.importModal); return }
+
+  if (act === 'me-close') { muHideModal(_muEls.meModal); return }
+  if (act === 'me-avatar') { muPickAvatar(); return }
+  if (act === 'me-save') { muSaveMeProfile(); return }
+
   if (act === 'play-all') { muPlayList(_muListId, false); return }
   if (act === 'play-shuffle') { muPlayList(_muListId, true); return }
 
@@ -752,11 +1118,12 @@ function muHandleAction(act) {
   if (act === 'list-menu') { muOpenListMenu(); return }
   if (act === 'list-rename') { muOpenNameModal('rename', false); return }
   if (act === 'list-del') { muOpenDelModal(); return }
-  if (act === 'list-pick') { muOpenPickModal(); return }
+  // 上传 MP3 本期只有入口，选文件与真实播放都还没接
+  if (act === 'list-upload') { showToast(MU_UPLOAD_NOTE); return }
 
   if (act === 'song-menu') { muOpenSongModal(muCurrentId()); return }
   if (act === 'song-close') { muHideModal(_muEls.songModal); return }
-  if (act === 'song-play') { muPlaySongFrom(_muSongId, 'all'); muHideModal(_muEls.songModal); return }
+  if (act === 'song-play') { muPlaySongFrom(_muSongId, 'reco'); muHideModal(_muEls.songModal); return }
   if (act === 'song-like') { muToggleLike(_muSongId); muFillSongModal(); return }
   // 播放器底部那颗加号没有经过单曲弹窗，先把「哪一首」补上
   if (act === 'song-add') {
@@ -774,15 +1141,68 @@ function muHandleAction(act) {
 
   if (act === 'del-close') { muHideModal(_muEls.delModal); return }
   if (act === 'del-ok') { muDeleteList(); return }
+}
 
-  if (act === 'pick-close') { muHideModal(_muEls.pickModal); return }
+// ===== 面板切换 =====
+// 两个面板同在一张 .mu-page 里，靠 is-active 换显示，顶栏标题与右上圆钮跟着换
+function muSelectPanel(id) {
+  if (MU_PANELS.indexOf(id) === -1) return
+  _muPanel = id
+
+  var meta = MU_PANEL_META[id]
+  _muEls.title.textContent = meta.title
+  _muEls.eyebrow.textContent = meta.eyebrow
+  _muEls.searchBtn.hidden = id !== 'home'
+  _muEls.menuBtn.hidden = id !== 'me'
+
+  for (var i = 0; i < _muEls.panels.length; i++) {
+    var panel = _muEls.panels[i]
+    muToggleClass(panel, 'is-active', panel.getAttribute('data-panel') === id)
+  }
+
+  for (var n = 0; n < _muEls.navItems.length; n++) {
+    var item = _muEls.navItems[n]
+    var on = item.getAttribute('data-go') === id
+    muToggleClass(item, 'is-active', on)
+    item.setAttribute('aria-current', on ? 'page' : 'false')
+  }
+
+  _muEls.homeBody.scrollTop = 0
+}
+
+// 「我的」里的歌单 / 电台。滑块位置走 .api-tabs 的 --api-tab-i，与设置页那几处同一个做法
+function muSelectMeTab(id) {
+  if (MU_ME_TABS.indexOf(id) === -1) return
+  _muMeTab = id
+
+  for (var i = 0; i < _muEls.meTabBtns.length; i++) {
+    var btn = _muEls.meTabBtns[i]
+    var on = btn.getAttribute('data-metab') === id
+    muToggleClass(btn, 'is-active', on)
+    btn.setAttribute('aria-selected', on ? 'true' : 'false')
+  }
+  for (var j = 0; j < _muEls.mePanels.length; j++) {
+    var panel = _muEls.mePanels[j]
+    muToggleClass(panel, 'is-active', panel.getAttribute('data-metab') === id)
+  }
+  _muEls.meTabs.style.setProperty('--api-tab-i', MU_ME_TABS.indexOf(id))
 }
 
 // ===== 主页渲染 =====
 function muRenderHome() {
+  muRenderDaily()
   muRenderRecent()
+  muRenderReco()
   muRenderLists()
-  muRenderSongs()
+  muFillMeCard()
+}
+
+// 大卡上的日期就是今天：它是这张卡唯一「今天的推荐」的凭据
+function muRenderDaily() {
+  var now = new Date()
+  _muEls.dailyDay.textContent = String(now.getDate())
+  _muEls.dailyMon.textContent = MU_MONTHS[now.getMonth()]
+  _muEls.dailySub.textContent = _muReco.length + ' 首 · 今日歌单'
 }
 
 function muRenderRecent() {
@@ -792,7 +1212,7 @@ function muRenderRecent() {
     var s = muSongById(ids[i])
     if (!s) continue
     html += '<button class="mu-rail-item" type="button" data-musong="' + s.id + '" data-scope="recent">' +
-              muCoverHtml('is-rail', 30, muNowMarkHtml(s.id)) +
+              muSongCoverHtml('is-rail', 30, s, muNowMarkHtml(s.id)) +
               '<span class="mu-rail-name">' + escapeHtml(s.name) + '</span>' +
               '<span class="mu-rail-sub">' + escapeHtml(s.artist) + '</span>' +
             '</button>'
@@ -808,7 +1228,7 @@ function muRenderLists() {
   for (var i = 0; i < lists.length; i++) {
     var p = lists[i]
     html += '<button class="mu-row" type="button" data-mulist="' + escapeHtml(p.id) + '">' +
-              muCoverHtml('is-sm', 22, '', muListIcon(p)) +
+              muListCoverHtml('is-sm', 22, p) +
               '<span class="mu-row-main">' +
                 '<span class="mu-row-name">' + escapeHtml(p.name) + '</span>' +
                 '<span class="mu-row-sub">' + escapeHtml(muListSub(p)) + '</span>' +
@@ -819,8 +1239,320 @@ function muRenderLists() {
   _muEls.lists.innerHTML = html
 }
 
-function muRenderSongs() {
-  _muEls.songs.innerHTML = muSongRowsHtml(MU_SONGS, 'all')
+// ===== 推荐 =====
+// 没登录时摆内置那两首，登录后换成网易云的每日推荐（截 MU_RECO_MAX 首）
+function muRecoInit() {
+  if (_muReco.length) return
+  var ids = []
+  for (var i = 0; i < MU_SONGS.length; i++) ids.push(MU_SONGS[i].id)
+  _muReco = ids
+}
+
+// 每次打开音乐应用拉一次。失败不清空已有的那批 —— 断网时留着上次的比留一片空白有用
+function muLoadReco() {
+  if (!muLoggedIn()) {
+    _muReco = []
+    muRecoInit()
+    muRenderDaily()
+    muRenderReco()
+    return
+  }
+
+  muNetReco(_muSess.cookie).then(function(songs) {
+    muPutTracks(songs)
+    var ids = []
+    for (var i = 0; i < songs.length; i++) ids.push(songs[i].id)
+    _muReco = ids
+    muRenderDaily()
+    muRenderReco()
+  }).catch(function(err) {
+    muRenderReco()
+    // 凭据过期是唯一需要用户动手的失败，其余（断网、接口抽风）只提示一句
+    showToast(muErrText(err))
+  })
+}
+
+function muRenderReco() {
+  var songs = []
+  for (var i = 0; i < _muReco.length; i++) {
+    var s = muSongById(_muReco[i])
+    if (s) songs.push(s)
+  }
+  _muEls.reco.innerHTML = muSongRowsHtml(songs, 'reco')
+
+  _muEls.recoEmpty.hidden = !!songs.length
+  _muEls.recoEmpty.textContent = songs.length ? '' : '还没有推荐\n登录网易云之后这里是每日推荐'
+
+  // 说明那行跟着来源变：登录后摆的是真曲目，再说「示例数据、进度为模拟」就是错的
+  _muEls.homeNote.textContent = muLoggedIn() ? '' : MU_PLAY_NOTE
+  _muEls.homeNote.hidden = muLoggedIn()
+}
+
+function muPlayReco() {
+  if (!_muReco.length) return
+  muStartQueue(_muReco.slice(0), 0, '每日推荐')
+}
+
+// ===== 我的：名片 =====
+// 昵称与签名空着时摆占位文案并压到最弱一档，不留一行空白 ——
+// 空白看不出是「还没填」还是「渲染坏了」
+function muFillMeCard() {
+  if (!_muMe) return
+  _muEls.meFace.removeAttribute('data-fallback')
+  _muEls.meFace.src = _muMe.avatar
+  _muEls.meNick.textContent = _muMe.nick || MU_NICK_EMPTY
+  _muEls.meSign.textContent = _muMe.sign || MU_SIGN_EMPTY
+  muToggleClass(_muEls.meNick, 'is-empty', !_muMe.nick)
+  muToggleClass(_muEls.meSign, 'is-empty', !_muMe.sign)
+}
+
+function muOpenMeModal() {
+  if (!_muMe) return
+  _muMeAvatar = _muMe.avatar
+  _muEls.meAvatarImg.removeAttribute('data-fallback')
+  _muEls.meAvatarImg.src = _muMeAvatar
+  _muEls.nickInput.value = _muMe.nick
+  _muEls.signInput.value = _muMe.sign
+  muShowModal(_muEls.meModal)
+  _muEls.nickInput.focus()
+}
+
+// 头像先落在草稿上，点保存才写进资料 —— 与聊天页编辑资料同一个做法
+function muPickAvatar() {
+  openAvatarPicker(_muMeAvatar, function(url) {
+    _muMeAvatar = pfAvatar(url)
+    _muEls.meAvatarImg.removeAttribute('data-fallback')
+    _muEls.meAvatarImg.src = _muMeAvatar
+  })
+}
+
+function muSaveMeProfile() {
+  var next = muNormalizeMe({
+    avatar: _muMeAvatar,
+    nick: _muEls.nickInput.value,
+    sign: _muEls.signInput.value
+  })
+  if (!muSaveMe(next)) return
+
+  muHideModal(_muEls.meModal)
+  muFillMeCard()
+  showToast('已保存')
+}
+
+// ===== 我的：右上角那颗竖三点 =====
+// 借单曲弹窗那张卡，与歌单菜单同一个做法：两处都是「一列动作行」，形态完全一样。
+// 登没登录不另摆状态位，菜单项本身就是状态：没登录是「登录网易云」，
+// 登录了是「导入歌单 + 退出登录」，退出那行右边挂着昵称
+function muOpenMeMenu() {
+  muSetModalHead('ACCOUNT', '我的')
+  _muEls.songModalHead.innerHTML =
+    '<div class="mu-modal-song-text">' +
+      '<div class="mu-modal-song-name">' + escapeHtml(_muMe.nick || MU_NICK_EMPTY) + '</div>' +
+      '<div class="mu-modal-song-sub">' +
+        escapeHtml(muLoggedIn() ? '网易云已登录' : '网易云未登录') +
+      '</div>' +
+    '</div>'
+
+  var html = muOptHtml('pen', 'me-edit', '编辑资料', '')
+  if (muLoggedIn()) {
+    html += muOptHtml('music-lib2', 'me-import', '导入歌单', '') +
+            muOptHtml('logout4', 'me-logout', '退出登录', _muSess.nick)
+  } else {
+    html += muOptHtml('user', 'me-login', '登录网易云', '')
+  }
+  _muEls.songModalOpts.innerHTML = html
+  muShowModal(_muEls.songModal)
+}
+
+// 退出只清登录态与推荐，不动歌单 —— 导入过的歌单已经是本地快照，
+// 退出账号把用户自己整理过的东西一起删掉是说不通的
+function muLogout() {
+  if (!muSaveSess({})) return
+  muHideModal(_muEls.songModal)
+  _muReco = []
+  muRecoInit()
+  muRenderDaily()
+  muRenderReco()
+  showToast('已退出登录')
+}
+
+// ===== 扫码登录 =====
+function muOpenQrModal() {
+  muHideModal(_muEls.songModal)
+  muShowModal(_muEls.qrModal)
+  muQrStart()
+}
+
+function muCloseQrModal() {
+  muQrStop()
+  muHideModal(_muEls.qrModal)
+}
+
+function muQrStop() {
+  _muQrSeq++                             // 飞在路上的那次轮询回来时会发现自己已经过期
+  if (_muQrTimer !== null) {
+    clearTimeout(_muQrTimer)
+    _muQrTimer = null
+  }
+}
+
+function muQrStart() {
+  muQrStop()
+  var seq = ++_muQrSeq
+
+  _muEls.qrImg.hidden = true
+  _muEls.qrLoad.hidden = false
+  _muEls.qrLoad.textContent = '正在取二维码…'
+  _muEls.qrTip.textContent = ''
+
+  muNetQrKey().then(function(key) {
+    if (seq !== _muQrSeq) return
+    _muQrKey = key
+    return muNetQrCreate(key)
+  }).then(function(img) {
+    if (seq !== _muQrSeq || !img) return
+    _muQrBornAt = Date.now()
+    _muEls.qrImg.src = img
+    _muEls.qrImg.hidden = false
+    _muEls.qrLoad.hidden = true
+    _muEls.qrTip.textContent = MU_QR_TEXT[MU_QR_WAIT]
+    muQrSchedule(seq)
+  }).catch(function(err) {
+    if (seq !== _muQrSeq) return
+    _muEls.qrLoad.textContent = '取二维码失败'
+    _muEls.qrTip.textContent = muErrText(err)
+  })
+}
+
+function muQrSchedule(seq) {
+  _muQrTimer = setTimeout(function() {
+    _muQrTimer = null
+    muQrTick(seq)
+  }, MU_QR_POLL)
+}
+
+function muQrTick(seq) {
+  if (seq !== _muQrSeq) return
+
+  // 二维码有寿命，过期后中转会一直回 800，不自己停就变成永久轮询
+  if (Date.now() - _muQrBornAt > MU_QR_LIFE) {
+    _muEls.qrTip.textContent = MU_QR_TEXT[MU_QR_EXPIRED]
+    return
+  }
+
+  muNetQrCheck(_muQrKey).then(function(r) {
+    if (seq !== _muQrSeq) return
+
+    if (r.code === MU_QR_OK && r.cookie) { muQrDone(seq, r.cookie); return }
+    if (r.code === MU_QR_EXPIRED) {
+      _muEls.qrTip.textContent = MU_QR_TEXT[MU_QR_EXPIRED]
+      return
+    }
+    _muEls.qrTip.textContent = MU_QR_TEXT[r.code] || r.message || '等待扫码'
+    muQrSchedule(seq)
+  }).catch(function() {
+    if (seq !== _muQrSeq) return
+    // 单次网络抖动不该中断整轮扫码，接着轮询就是
+    muQrSchedule(seq)
+  })
+}
+
+// 803 拿到 cookie 之后还要换一次账号信息：uid 是后面拉歌单的必需参数
+function muQrDone(seq, cookie) {
+  _muEls.qrTip.textContent = '登录中…'
+
+  muNetAccount(cookie).then(function(acc) {
+    if (seq !== _muQrSeq) return
+    if (!muSaveSess({ cookie: cookie, uid: acc.uid, nick: acc.nick, avatar: acc.avatar })) return
+
+    muQrStop()
+    muHideModal(_muEls.qrModal)
+    showToast('已登录：' + (acc.nick || acc.uid))
+    muLoadReco()
+  }).catch(function(err) {
+    if (seq !== _muQrSeq) return
+    _muEls.qrTip.textContent = muErrText(err)
+  })
+}
+
+// ===== 导入歌单 =====
+function muOpenImportModal() {
+  if (!muLoggedIn()) { showToast('先登录网易云'); return }
+  muHideModal(_muEls.songModal)
+
+  _muEls.importList.innerHTML = ''
+  _muEls.importTip.hidden = false
+  _muEls.importTip.textContent = '正在读你的歌单…'
+  muShowModal(_muEls.importModal)
+
+  muNetUserLists(_muSess.cookie, _muSess.uid).then(function(lists) {
+    if (_muEls.importModal.hidden) return
+    if (!lists.length) {
+      _muEls.importTip.textContent = '这个账号下没有歌单'
+      return
+    }
+
+    var html = ''
+    for (var i = 0; i < lists.length; i++) {
+      var p = lists[i]
+      html += '<button class="mu-opt" type="button" data-grab="' + escapeHtml(p.id) + '">' +
+                '<span class="mu-opt-ico">' +
+                  muCoverHtml('is-xs', 18, '', MU_ICON_LIST, p.pic) +
+                '</span>' +
+                '<span class="mu-opt-name">' + escapeHtml(p.name) + '</span>' +
+                '<span class="mu-opt-side">' + p.count + ' 首</span>' +
+              '</button>'
+    }
+    _muEls.importList.innerHTML = html
+    _muEls.importList.scrollTop = 0
+    _muEls.importTip.hidden = true
+  }).catch(function(err) {
+    if (_muEls.importModal.hidden) return
+    _muEls.importTip.textContent = muErrText(err)
+  })
+}
+
+// 抓整张歌单存成本地快照：曲目先进曲目表（歌单里存的只是 id），再建歌单。
+// 歌单名与封面都跟着一起过来，网易云那边之后改了不会同步
+function muImportList(netId) {
+  var row = _muEls.importList.querySelector('[data-grab="' + netId + '"]')
+  var name = row ? row.querySelector('.mu-opt-name').textContent : '导入的歌单'
+  var pic = row ? row.querySelector('.mu-cover-img') : null
+  if (row) row.classList.add('is-idle')
+  _muEls.importTip.hidden = false
+  _muEls.importTip.textContent = '正在抓「' + name + '」…'
+
+  muNetListTracks(_muSess.cookie, netId).then(function(songs) {
+    if (!songs.length) throw new Error('这张歌单是空的')
+
+    muPutTracks(songs)
+    var ids = []
+    for (var i = 0; i < songs.length; i++) ids.push(songs[i].id)
+
+    _muSeq++
+    var fresh = {
+      id: 'p' + Date.now() + '-' + _muSeq,
+      name: name.slice(0, MU_NAME_MAX),
+      desc: '',
+      songs: ids,
+      pic: pic ? pic.getAttribute('src') : '',
+      at: Date.now()
+    }
+    if (!muSaveLists([fresh].concat(_muLists))) return
+
+    muHideModal(_muEls.importModal)
+    muRenderLists()
+    showToast('已导入「' + fresh.name + '」' + ids.length + ' 首')
+  }).catch(function(err) {
+    if (row) row.classList.remove('is-idle')
+    _muEls.importTip.textContent = muErrText(err)
+  })
+}
+
+// 网络层抛的都是 Error，取 message；实在没有就给一句通用的
+function muErrText(err) {
+  var msg = err && err.message ? String(err.message) : ''
+  return msg || '出错了，稍后再试'
 }
 
 // 一行歌：封面 + 名 + 「歌手 · 专辑」 + 时长 + 一颗更多。
@@ -834,12 +1566,13 @@ function muSongRowsHtml(songs, scope) {
     var now = muCurrentId() === s.id
     html += '<div class="mu-row' + (now ? ' is-now' : '') + '" data-musong="' + s.id + '"' +
                 ' data-scope="' + scope + '" role="button" tabindex="0">' +
-              muCoverHtml('is-sm', 22, muNowMarkHtml(s.id)) +
+              muSongCoverHtml('is-sm', 22, s, muNowMarkHtml(s.id)) +
               '<span class="mu-row-main">' +
                 '<span class="mu-row-name">' + escapeHtml(s.name) + '</span>' +
-                '<span class="mu-row-sub">' + escapeHtml(s.artist + ' · ' + s.album) + '</span>' +
+                '<span class="mu-row-sub">' + escapeHtml(s.artist) + '</span>' +
               '</span>' +
-              '<span class="mu-row-time">' + muClock(s.dur) + '</span>' +
+              // meting 搜出来的曲目没有时长，位子留着但不写 0:00 —— 那是个假读数
+              '<span class="mu-row-time">' + (s.dur ? muClock(s.dur) : '') + '</span>' +
               '<button class="mu-row-more" type="button" data-more="' + s.id + '"' +
                       ' aria-label="曲目操作">' + muMoreHtml(16) + '</button>' +
             '</div>'
@@ -858,7 +1591,7 @@ function muFillList() {
   var songs = muListSongs(p)
   _muEls.listHero.innerHTML =
     '<div class="mu-hero">' +
-      muCoverHtml('is-md', 34, '', muListIcon(p)) +
+      muListCoverHtml('is-md', 34, p) +
       '<div class="mu-hero-text">' +
         '<div class="mu-hero-name">' + escapeHtml(p.name) + '</div>' +
         '<div class="mu-hero-sub">' + escapeHtml(muListSub(p)) + '</div>' +
@@ -884,9 +1617,9 @@ function muFillList() {
   } else {
     _muEls.listEmpty.hidden = false
     _muEls.listEmpty.innerHTML =
-      '这张歌单还是空的\n' +
-      '<button class="mu-act mu-empty-act" type="button" data-act="list-pick">' +
-        '<re-icon icon="plus" size="16"></re-icon>从曲库添加' +
+      escapeHtml(MU_LIST_EMPTY) + '\n' +
+      '<button class="mu-act mu-empty-act" type="button" data-act="list-upload">' +
+        '<re-icon icon="upload-track2" size="16"></re-icon>上传 MP3' +
       '</button>'
   }
 }
@@ -895,12 +1628,45 @@ function muFillList() {
 function muClearSearch() {
   _muQuery = ''
   _muEls.searchInput.value = ''
+  _muSearchSeq++                         // 飞在路上那次搜索的结果不要再落到空页上
+  _muSearchHits = []
   muRenderSearch()
   _muEls.searchInput.focus()
 }
 
 function muSearchMatch(hay, q) {
   return hay.toLowerCase().indexOf(q) !== -1
+}
+
+// 输入变了就发一次远端搜索。曲库那两首是本地匹配、当场就有，
+// 远端结果慢一拍回来再补进去 —— 所以这两段是分开的两次渲染
+function muOnSearchInput() {
+  _muQuery = _muEls.searchInput.value
+  var q = _muQuery.trim()
+  var seq = ++_muSearchSeq
+
+  if (!q) {
+    _muSearchHits = []
+    muRenderSearch()
+    return
+  }
+
+  muRenderSearch()                       // 先把本地结果摆出来，不让输入停顿
+
+  // 远端搜索加防抖：本地那两首不用等，但每敲一个字都发一次网络请求没有必要
+  setTimeout(function() {
+    if (seq !== _muSearchSeq) return
+    muNetSearch(q).then(function(songs) {
+      if (seq !== _muSearchSeq) return   // 回来时用户已经改词了，这批作废
+      muPutTracks(songs)
+      _muSearchHits = songs
+      muRenderSearch()
+    }).catch(function() {
+      if (seq !== _muSearchSeq) return
+      _muSearchHits = []
+      muRenderSearch()
+    })
+  }, 300)
 }
 
 function muRenderSearch() {
@@ -914,10 +1680,23 @@ function muRenderSearch() {
     return
   }
 
+  // 远端结果排在前面：用户在搜索页要的是曲库，内置那两首只是兜底。
+  // 两边可能撞同一首，按 id 去重
   var songs = []
+  var seen = {}
+  for (var h = 0; h < _muSearchHits.length; h++) {
+    var hit = _muSearchHits[h]
+    if (seen[hit.id]) continue
+    seen[hit.id] = true
+    songs.push(hit)
+  }
   for (var i = 0; i < MU_SONGS.length; i++) {
     var s = MU_SONGS[i]
-    if (muSearchMatch(s.name + ' ' + s.artist + ' ' + s.album, q)) songs.push(s)
+    if (seen[s.id]) continue
+    if (muSearchMatch(s.name + ' ' + s.artist + ' ' + s.album, q)) {
+      seen[s.id] = true
+      songs.push(s)
+    }
   }
 
   var lists = []
@@ -936,7 +1715,7 @@ function muRenderSearch() {
     for (var k = 0; k < lists.length; k++) {
       var p = lists[k]
       html += '<button class="mu-row" type="button" data-mulist="' + escapeHtml(p.id) + '">' +
-                muCoverHtml('is-sm', 22, '', muListIcon(p)) +
+                muListCoverHtml('is-sm', 22, p) +
                 '<span class="mu-row-main">' +
                   '<span class="mu-row-name">' + escapeHtml(p.name) + '</span>' +
                   '<span class="mu-row-sub">' + escapeHtml(muListSub(p)) + '</span>' +
@@ -950,7 +1729,7 @@ function muRenderSearch() {
 
   _muEls.searchResult.innerHTML = html
   _muEls.searchEmpty.hidden = !!html
-  _muEls.searchEmpty.textContent = html ? '' : '本机曲库里没有「' + _muQuery.trim() + '」\n换个词，或者等在线曲库接进来'
+  _muEls.searchEmpty.textContent = html ? '' : '没搜到「' + _muQuery.trim() + '」\n换个词试试'
 }
 
 // ===== 弹窗 =====
@@ -973,7 +1752,7 @@ function muCloseAllModals() {
   muHideModal(_muEls.addModal)
   muHideModal(_muEls.nameModal)
   muHideModal(_muEls.delModal)
-  muHideModal(_muEls.pickModal)
+  muHideModal(_muEls.meModal)
   muHideModal(_muEls.queueModal)
 }
 
@@ -987,15 +1766,23 @@ function muOpenSongModal(songId) {
   muShowModal(_muEls.songModal)
 }
 
+// 三处菜单（曲目 / 歌单 / 我的）共用这张卡，标题条得各写各的 ——
+// 写死一个「曲目」的话，从「我的」开出来的账号菜单顶上也顶着「曲目」
+function muSetModalHead(eyebrow, title) {
+  _muEls.songModalEyebrow.textContent = eyebrow
+  _muEls.songModalTitle.textContent = title
+}
+
 function muFillSongModal() {
   var s = muSongById(_muSongId)
   if (!s) return
 
+  muSetModalHead('TRACK', '曲目')
   _muEls.songModalHead.innerHTML =
-    muCoverHtml('is-sm', 22) +
+    muSongCoverHtml('is-sm', 22, s) +
     '<div class="mu-modal-song-text">' +
       '<div class="mu-modal-song-name">' + escapeHtml(s.name) + '</div>' +
-      '<div class="mu-modal-song-sub">' + escapeHtml(s.artist + ' · ' + s.album) + '</div>' +
+      '<div class="mu-modal-song-sub">' + escapeHtml(s.artist) + '</div>' +
     '</div>'
 
   var liked = muIsLiked(s.id)
@@ -1091,7 +1878,7 @@ function muSaveName() {
     var next = []
     for (var i = 0; i < _muLists.length; i++) {
       if (_muLists[i].id !== _muListId) { next.push(_muLists[i]); continue }
-      next.push({ id: cur.id, name: name, desc: desc, songs: cur.songs, at: cur.at })
+      next.push({ id: cur.id, name: name, desc: desc, songs: cur.songs, pic: cur.pic, at: cur.at })
     }
     if (!muSaveLists(next)) return
     muHideModal(_muEls.nameModal)
@@ -1102,7 +1889,8 @@ function muSaveName() {
   }
 
   _muSeq++
-  var fresh = { id: 'p' + Date.now() + '-' + _muSeq, name: name, desc: desc, songs: [], at: Date.now() }
+  var fresh = { id: 'p' + Date.now() + '-' + _muSeq, name: name, desc: desc, songs: [],
+                pic: '', at: Date.now() }
   // 新建的排在最前：刚建出来就要能在列表第一眼看到
   if (!muSaveLists([fresh].concat(_muLists))) return
 
@@ -1122,14 +1910,15 @@ function muOpenListMenu() {
   if (!p) return
 
   // 歌单操作直接借单曲弹窗那张卡：两处都是「一列动作行」，形态完全一样
+  muSetModalHead('PLAYLIST', '歌单')
   _muEls.songModalHead.innerHTML =
-    muCoverHtml('is-sm', 22, '', muListIcon(p)) +
+    muListCoverHtml('is-sm', 22, p) +
     '<div class="mu-modal-song-text">' +
       '<div class="mu-modal-song-name">' + escapeHtml(p.name) + '</div>' +
       '<div class="mu-modal-song-sub">' + escapeHtml(muListSub(p)) + '</div>' +
     '</div>'
 
-  var html = muOptHtml('plus', 'list-pick', '从曲库添加', '')
+  var html = muOptHtml('upload-track2', 'list-upload', '上传 MP3', '')
   if (!p.fixed) {
     html += muOptHtml('pen', 'list-rename', '重命名', '') +
             muOptHtml('trash6', 'list-del', '删除歌单', '')
@@ -1163,41 +1952,7 @@ function muDeleteList() {
   showToast('已删除「' + p.name + '」')
 }
 
-// 从曲库挑歌加进当前歌单：点一行就加一首，行当场变成「已加入」，不用关了再开
-function muOpenPickModal() {
-  if (!_muListId) return
-  muHideModal(_muEls.songModal)
-  _muEls.pickInput.value = ''
-  muRenderPick()
-  muShowModal(_muEls.pickModal)
-}
-
-function muRenderPick() {
-  var p = muListById(_muListId)
-  if (!p) return
-
-  var q = _muEls.pickInput.value.trim().toLowerCase()
-  var html = ''
-  var found = 0
-  for (var i = 0; i < MU_SONGS.length; i++) {
-    var s = MU_SONGS[i]
-    if (q && !muSearchMatch(s.name + ' ' + s.artist + ' ' + s.album, q)) continue
-    found++
-    var has = muListHasSong(p, s.id)
-    html += '<button class="mu-opt' + (has ? ' is-idle' : '') + '" type="button"' +
-                   ' data-pick="' + s.id + '">' +
-              '<span class="mu-opt-ico"><re-icon icon="music-note" size="18"></re-icon></span>' +
-              '<span class="mu-opt-name">' + escapeHtml(s.name + ' — ' + s.artist) + '</span>' +
-              '<span class="mu-opt-side">' + (has ? '已加入' : muClock(s.dur)) + '</span>' +
-            '</button>'
-  }
-
-  _muEls.pickList.innerHTML = html
-  _muEls.pickTip.textContent = found ? '' : '曲库里没有匹配的歌'
-  _muEls.pickTip.hidden = !!found
-}
-
-// stay 为真时弹窗留着不关：那是「从曲库添加」，用户通常要连着加好几首
+// stay 为真时弹窗留着不关：留给以后连着加好几首的入口，本期两条路都传 false
 function muAddToList(listId, songId, stay) {
   var p = muListById(listId)
   var s = muSongById(songId)
@@ -1211,7 +1966,8 @@ function muAddToList(listId, songId, stay) {
     var next = []
     for (var i = 0; i < _muLists.length; i++) {
       if (_muLists[i].id !== listId) { next.push(_muLists[i]); continue }
-      next.push({ id: p.id, name: p.name, desc: p.desc, songs: p.songs.concat([songId]), at: p.at })
+      next.push({ id: p.id, name: p.name, desc: p.desc, songs: p.songs.concat([songId]),
+                  pic: p.pic, at: p.at })
     }
     if (!muSaveLists(next)) return
   }
@@ -1233,7 +1989,7 @@ function muDropFromList() {
   var next = []
   for (var j = 0; j < _muLists.length; j++) {
     if (_muLists[j].id !== _muListId) { next.push(_muLists[j]); continue }
-    next.push({ id: p.id, name: p.name, desc: p.desc, songs: kept, at: p.at })
+    next.push({ id: p.id, name: p.name, desc: p.desc, songs: kept, pic: p.pic, at: p.at })
   }
   if (!muSaveLists(next)) return
 
@@ -1266,7 +2022,6 @@ function muAfterListChange() {
   muRenderLists()
   if (_muListId) muFillList()
   if (_muQuery.trim()) muRenderSearch()
-  if (_muEls.pickModal.hidden === false) muRenderPick()
   muPaintLike()
 }
 
@@ -1280,7 +2035,7 @@ function muCurrent() {
   return muSongById(muCurrentId())
 }
 
-// 点一行歌就播：scope 决定这一队装的是什么 —— 从曲库点是整个曲库，
+// 点一行歌就播：scope 决定这一队装的是什么 —— 从首页推荐点是整批推荐，
 // 从歌单点是这张歌单，从搜索/最近点只装它自己（那两处的顺序不是一份可循环的清单）
 function muPlaySongFrom(songId, scope) {
   var s = muSongById(songId)
@@ -1293,9 +2048,9 @@ function muPlaySongFrom(songId, scope) {
     if (p) { ids = p.songs.slice(0); from = p.name }
   }
   if (!ids.length) {
-    if (scope === 'all') {
-      for (var i = 0; i < MU_SONGS.length; i++) ids.push(MU_SONGS[i].id)
-      from = '全部曲目'
+    if (scope === 'reco' && _muReco.length) {
+      ids = _muReco.slice(0)
+      from = '每日推荐'
     } else {
       ids = [songId]
       from = scope === 'recent' ? '最近播放' : '搜索结果'
@@ -1323,15 +2078,13 @@ function muStartQueue(ids, index, from) {
   _muIndex = index
   _muPos = 0
   _muPlaying = true
-  muTickStart()
   muOnTrackChange()
 }
 
 function muToggle() {
   if (!muCurrent()) return
   _muPlaying = !_muPlaying
-  if (_muPlaying) muTickStart()
-  else muTickStop()
+  muDriveStart()
   muPaintPlaying()
 }
 
@@ -1383,7 +2136,8 @@ function muTrackEnded() {
 function muStopAtEnd() {
   _muPos = 0
   _muPlaying = false
-  muTickStop()
+  muDriveStop()
+  muAudioSeek(0)
   muPaintPlaying()
   muPaintProgress()
 }
@@ -1401,8 +2155,9 @@ function muCycleRepeat() {
 function muSeekTo(sec) {
   var s = muCurrent()
   if (!s) return
-  _muPos = Math.max(0, Math.min(sec, s.dur - 1))
+  _muPos = Math.max(0, Math.min(sec, Math.max(0, s.dur - 1)))
   _muLastTs = Date.now()                 // 拖动期间攒下的那段时间不能算进播放
+  muAudioSeek(_muPos)
   muPaintProgress()
 }
 
@@ -1411,12 +2166,102 @@ function muJumpQueue(index) {
   _muIndex = index
   _muPos = 0
   _muPlaying = true
-  muTickStart()
   muHideModal(_muEls.queueModal)
   muOnTrackChange()
 }
 
-// ===== 心跳 =====
+// ===== 推进：两条路 =====
+// 有 nid 的曲目交给 <audio>，进度来自 timeupdate；内置那两首没有音源，
+// 仍然走 250ms 的心跳。muDriveStart() 是唯一的入口，别处不许直接开心跳
+function muHasAudio(s) {
+  return !!(s && s.nid)
+}
+
+function muAudioEl() {
+  if (_muAudio) return _muAudio
+  _muAudio = new Audio()
+  _muAudio.preload = 'none'
+
+  _muAudio.addEventListener('timeupdate', function() {
+    if (_muSeeking || !_muPlaying) return
+    _muPos = _muAudio.currentTime
+    muPaintProgress()
+  })
+
+  // meting 返回的曲目多数不带时长（搜索结果 dur 为 0），拿到真实值补回曲目表，
+  // 否则进度条的 max 一直是 0，滑块拖不动
+  _muAudio.addEventListener('loadedmetadata', function() {
+    var s = muCurrent()
+    if (!s || !isFinite(_muAudio.duration) || _muAudio.duration <= 0) return
+    if (Math.abs(s.dur - _muAudio.duration) < 1) return
+    s.dur = Math.round(_muAudio.duration)
+    muSaveTracks()
+    muFillPlayer(s)
+    muPaintProgress()
+    muRenderReco()
+    muRenderRecent()
+    if (_muListId) muFillList()
+    if (_muQuery.trim()) muRenderSearch()   // 搜索结果那一行的时长本来是空的，补上
+  })
+
+  _muAudio.addEventListener('ended', function() { muTrackEnded() })
+
+  _muAudio.addEventListener('error', function() {
+    if (!_muPlaying) return
+    _muPlaying = false
+    muPaintPlaying()
+    showToast('这首放不出来，可能是版权或需要会员')
+  })
+
+  return _muAudio
+}
+
+// 换歌：有音源就换 src，没有就把 audio 停掉，免得上一首还在响
+function muAudioLoad(s) {
+  if (!muHasAudio(s)) {
+    if (_muAudio) { _muAudio.pause(); _muAudio.removeAttribute('src'); _muAudio.load() }
+    return
+  }
+  var el = muAudioEl()
+  el.src = muNetPlayUrl(s.nid)
+  el.currentTime = 0
+}
+
+function muAudioSeek(sec) {
+  if (!_muAudio || !muHasAudio(muCurrent())) return
+  try { _muAudio.currentTime = sec } catch (e) { /* 元数据还没到，跳过这次 */ }
+}
+
+// 按当前曲目与播放状态，把两条路各自的开关拨到位
+function muDriveStart() {
+  var s = muCurrent()
+  if (!s) { muDriveStop(); return }
+
+  if (muHasAudio(s)) {
+    muTickStop()
+    var el = muAudioEl()
+    if (_muPlaying) {
+      // play() 返回的 Promise 被拒是常态（自动播放策略、换 src 打断上一次），
+      // 不接住会在控制台刷一片未处理拒绝
+      var p = el.play()
+      if (p && p.catch) p.catch(function() {})
+    } else {
+      el.pause()
+    }
+    return
+  }
+
+  if (_muAudio) _muAudio.pause()
+  if (_muPlaying) muTickStart()
+  else muTickStop()
+}
+
+function muDriveStop() {
+  muTickStop()
+  if (_muAudio) _muAudio.pause()
+}
+
+// ===== 心跳（只服务没有音源的曲目）=====
 // 只在播放时跑。用两次 Date.now() 之差而不是「每次加 MU_TICK」——
 // 后台标签页里定时器会被压慢，按次数累加会让进度比真实时间慢一大截
 function muTickStart() {
@@ -1450,6 +2295,10 @@ function muOnTrackChange() {
   var s = muCurrent()
   if (!s) return
 
+  // 换源必须排在起播之前：先 play() 再改 src，上一首会响半秒
+  muAudioLoad(s)
+  muDriveStart()
+
   muPushRecent(s.id)
   muFillPlayer(s)
   muPaintPlaying()
@@ -1460,7 +2309,7 @@ function muOnTrackChange() {
   // 「正在播放」的标记散在三张页面的行里，换歌要整片重排一次。
   // 只有换歌才走这里，心跳每 250ms 那一次不碰列表
   muRenderRecent()
-  muRenderSongs()
+  muRenderReco()
   if (_muListId) muFillList()
   if (_muQuery.trim()) muRenderSearch()
 }
@@ -1475,9 +2324,9 @@ function muPushRecent(songId) {
 }
 
 function muFillPlayer(s) {
-  _muEls.art.innerHTML = muCoverHtml('is-lg', 64)
+  _muEls.art.innerHTML = muSongCoverHtml('is-lg', 64, s)
   _muEls.pName.textContent = s.name
-  _muEls.pSub.textContent = s.artist + ' · ' + s.album
+  _muEls.pSub.textContent = s.artist
   _muEls.range.max = String(s.dur)
   _muEls.tEnd.textContent = muClock(s.dur)
 
@@ -1580,6 +2429,13 @@ function muPaintBarRoom(on) {
   for (var i = 0; i < _muPages.length; i++) muToggleClass(_muPages[i], 'is-bar', on)
 }
 
+// 底栏只长在主页上，两张二级页没有。条是跨页共用的一块，所以位置得跟着最上面那张页走：
+// 主页在最上时抬到底栏之上，二级页压上来时落回屏幕底。漏了这一步的表现是条压住底栏
+function muPaintBarLift() {
+  var second = _muListEl.classList.contains('show') || _muSearchEl.classList.contains('show')
+  muToggleClass(_muBarEl, 'is-nav', !second)
+}
+
 // ===== 打开 / 关闭 =====
 function muShowPage(el) {
   el.setAttribute('aria-hidden', 'false')
@@ -1610,13 +2466,28 @@ function openMusicPage() {
   muCloseAllModals()
   _muListId = ''
   _muQuery = ''
+  _muSearchSeq++
+  _muSearchHits = []
   _muEls.searchInput.value = ''
+  muRecoInit()
+  muSelectPanel('home')                  // 顶栏与底栏也靠它回到首页那一档
+  muSelectMeTab('lists')
   muRenderHome()
+  muLoadReco()                           // 登录了就换成网易云的每日推荐，慢一拍回来
   muPaintToggles()
   muPaintLike()
   _muEls.homeBody.scrollTop = 0
 
+  // 退出期间歌还在放，再进来这几处要对上当前状态：播放 / 暂停的图标、进度、
+  // 迷你条上的曲名。不刷的表现是进来看到一个停着的播放键，歌却在响
+  if (muCurrent()) {
+    muFillPlayer(muCurrent())
+    muPaintPlaying()
+    muPaintProgress()
+  }
+
   muShowPage(_muEl)
+  muPaintBarLift()
   if (muCurrent()) muShowBar()
 
   // 滑入结束后藏掉主屏，省掉主屏毛玻璃的持续合成。
@@ -1642,10 +2513,11 @@ function closeMusicPage() {
   muHidePage(_muPlayerEl)
   muHideBar()
 
-  // 心跳只在音乐应用开着时跑：退出去还留一个 250ms 的定时器没有意义
-  muTickStop()
-  _muPlaying = false
-  muPaintPlaying()
+  // 退出音乐不停播放：真手机就是这样，回到主屏、去别的应用，歌都该接着响。
+  // 心跳同样不停 —— 内置那两首没有声音，但进度得跟着走，
+  // 否则再进来会发现它「卡在退出那一刻」，与有音源的曲目两种表现。
+  // 要停就再进来按暂停。这里只停扫码轮询：那是登录流程，跟播放没关系
+  muQrStop()
 
   // 先把主屏恢复出来再滑出，否则滑出过程中背后是空的
   var home = document.getElementById('home-page')
@@ -1662,18 +2534,23 @@ function muOpenListPage(listId) {
   muFillList()
   _muEls.listBody.scrollTop = 0
   muShowPage(_muListEl)
+  muPaintBarLift()
 }
 
 function muCloseListPage() {
   _muListId = ''
   muHidePage(_muListEl)
+  muPaintBarLift()
 }
 
 function muOpenSearchPage() {
   _muQuery = ''
+  _muSearchSeq++
+  _muSearchHits = []
   _muEls.searchInput.value = ''
   muRenderSearch()
   muShowPage(_muSearchEl)
+  muPaintBarLift()
   // 等滑入结束再聚焦：滑动过程中拉起键盘会把整页顶得乱跳
   setTimeout(function() {
     if (_muSearchEl.classList.contains('show')) _muEls.searchInput.focus()
@@ -1685,6 +2562,7 @@ function muCloseSearchPage() {
   // 已经对辅助技术隐藏的内容里，浏览器为此直接报警
   _muEls.searchInput.blur()
   muHidePage(_muSearchEl)
+  muPaintBarLift()
 }
 
 function muOpenPlayer() {

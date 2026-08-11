@@ -5,7 +5,9 @@
 .ap-modal {
   position: absolute;          /* #app 是 position: relative，见 base.css */
   inset: 0;
-  z-index: 12;                 /* 高于 .api-page / 详情页的 11，低于 .dev-banner 的 20 */
+  /* 它是全站最上面那张弹窗：从哪一页开出来就要盖住哪一页，包括音乐的弹窗层（14）。
+   * 停在 12 的表现是：音乐「编辑资料」里点头像，选头像那张卡开在弹窗背后，看不见 */
+  z-index: 15;                 /* 高于所有页与弹窗层，低于 .dev-banner 的 20 */
   display: flex;
   align-items: center;
   justify-content: center;

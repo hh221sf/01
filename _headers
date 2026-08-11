@@ -6,7 +6,9 @@
   Referrer-Policy: strict-origin-when-cross-origin
   # connect-src 必须留 https: —— 设置页的模型接口是用户自己填的任意地址，
   # 收紧成白名单会让「测试连接」永远失败，且报错只出现在控制台里
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https:; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+  # media-src 同样必须写出来：不写会落到 default-src 'self'，音乐页的 <audio> 取的是
+  # meting 的跨源地址，且它 302 到 music.126.net，收紧成白名单两头都得列，一改就断
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' https:; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
 
 /index.html
   Cache-Control: no-store

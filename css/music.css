@@ -4,10 +4,14 @@
  * .api-subtitle / .api-section-label / .api-modal 那一套 / .api-btn / .api-field-box /
  * .api-input / .api-range，因此本文件必须排在 setting-api.css 之后。
  * 本文件禁止出现 backdrop-filter 和 will-change，滑入只动 transform。 */
+/* .mu-bar 也在这一组里：它是 #app 的直接子节点、不长在任何一张页里，
+ * 漏掉它的表现是 .mu-bar.is-nav 那条 calc 取不到 --mu-nav-h，整条声明被丢掉，
+ * 迷你条一声不响地压在底栏上 */
 .mu-page,
 .mu-list-page,
 .mu-search-page,
 .mu-player-page,
+.mu-bar,
 .mu-layer {
   /* setting-api.css 的复用件会读这几个变量，值必须与 .api-page 保持一致 */
   --card-radius: 20px;
@@ -24,6 +28,9 @@
   --mu-row-r: 14px;                     /* 歌曲行 / 歌单行的圆角 */
   --mu-cover-r: 12px;                   /* 小封面圆角，大封面另有一档 */
   --mu-bar-h: 72px;                     /* 迷你条整块占的高度，页面靠它留出底部空间 */
+  /* 底栏不含安全区的那一段。迷你条抬到底栏之上时按它偏移，
+   * 改了 .mu-nav 的内边距或图标尺寸，这个值要跟着改 */
+  --mu-nav-h: 63px;
   /* 封面底：比行底 --mu-fill 深一档，方块才从行里浮出来。日夜都跟着变量走 */
   --mu-cover-bg: var(--c-surface-2);
 }
@@ -117,10 +124,51 @@
   padding: 0 20px calc(24px + var(--sab));
 }
 /* 迷你条浮在页面上，挂了这个类的页面要把最后一行让出来 */
-.mu-page.is-bar .mu-body,
 .mu-list-page.is-bar .mu-body,
 .mu-search-page.is-bar .mu-body {
   padding-bottom: calc(24px + var(--sab) + var(--mu-bar-h));
+}
+
+/* 主页底部有一条占文档流的底栏，安全区由它承担，这里不能再加一次 */
+.mu-page .mu-body { padding-bottom: 24px; }
+.mu-page.is-bar .mu-body { padding-bottom: calc(24px + var(--mu-bar-h)); }
+
+/* ===== 主页的两个面板 ===== */
+.mu-panel { display: none; }
+.mu-panel.is-active { display: block; }
+
+/* ===== 底栏 ===== */
+/* 只长在主页上，两张二级页没有。与聊天页的 .ct-nav 同参数，两处并排看得出是同一台机器 */
+.mu-nav {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  border-top: 1px solid var(--c-border);
+  background: var(--c-bg);
+  /* 安全区一律用加法，不能用 max() */
+  padding: 6px 12px calc(6px + var(--sab));
+}
+
+.mu-nav-item {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px 0;
+  color: var(--c-hint);
+  transition: color var(--dur) var(--ease);
+}
+.mu-nav-item.is-active { color: var(--c-text); }
+.mu-nav-item:active { color: var(--c-accent-dark); }
+
+.mu-nav-label {
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
 
 /* ===== 封面 ===== */
@@ -136,6 +184,14 @@
   overflow: hidden;
   color: var(--c-hint);
   background: var(--mu-cover-bg);
+}
+
+/* 真实封面图。cover 保证不同比例的图都填满方块，加载失败时下面那层纯色底顶上 */
+.mu-cover-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 /* 四种尺寸，宽高一起写死：封面是正方形，让它由内容撑开会在图片缺席时塌成一条 */
@@ -163,38 +219,99 @@
 .mu-ctrl-repeat.is-one .mu-icon-all { display: none; }
 .mu-ctrl-repeat.is-one .mu-icon-one { display: inline-flex; }
 
-/* ===== 分组小标题一行：左边英文小标，右边一颗圆钮 ===== */
-/* 间距必须搬到这一行上、把 .api-section-label 的外边距清零 ——
- * 外边距算进 flex 项目的外框，留着它 align-items: center 会按「文字 + 上下边距」
- * 那个更高的盒子居中，圆钮就比标题浮高一截 */
-.mu-sec {
+/* ===== 竖着的三点 ===== */
+/* 图标库里没有 more-v，只有 more-h，转 90° 得到。转角写在这个包一层的 span 上，
+ * 不写在 <re-icon> 上 —— 它是自定义元素，内部实现随时可能改，转它不保险 */
+.mu-more-v {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 26px 0 10px;
-}
-.mu-sec .api-section-label {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
+  justify-content: center;
+  transform: rotate(90deg);
 }
 
-/* 比顶栏那两颗小一圈：这里是次级动作，40px 会和标题抢视线 */
-.mu-sec-btn {
+/* ===== 每日推荐大卡 ===== */
+/* 首页第一块，整张是一颗按钮：日期占左边一格，右边一枚深底播放圆钮。
+ * 全站不用渐变，这里靠「深底日期块 + 浅底整卡」两档灰拉开层次 */
+.mu-daily {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  margin-top: 20px;
+  padding: 14px;
+  text-align: left;
+  border-radius: 20px;
+  background: var(--mu-fill);
+  transition: transform 0.15s var(--ease), background var(--dur) var(--ease);
+}
+.mu-daily:active {
+  transform: scale(0.98);
+  background: var(--mu-fill-press);
+}
+
+.mu-daily-date {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: var(--c-text);
+  color: var(--c-bg);
+}
+
+/* 日号用等宽数字：1 号与 30 号的宽度一样，卡片不会跟着日期左右跳 */
+.mu-daily-day {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.mu-daily-mon {
+  margin-top: 1px;
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  line-height: 1.2;
+  letter-spacing: 0.14em;
+  opacity: 0.7;
+}
+
+.mu-daily-text {
+  flex: 1;
+  min-width: 0;
+  display: block;
+}
+
+.mu-daily-name {
+  display: block;
+  font-size: var(--page-title-size);
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--c-text);
+}
+
+.mu-daily-sub {
+  display: block;
+  margin-top: 4px;
+  font-size: var(--row-value-size);
+  line-height: 1.3;
+  color: var(--c-sub);
+}
+
+/* 卡里唯一的深底圆点。它不是按钮 —— 整张卡才是，套一颗真按钮进去是非法结构 */
+.mu-daily-go {
   flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
-  background: var(--mu-fill);
-  color: var(--c-text);
-  transition: transform 0.15s var(--ease), background var(--dur) var(--ease);
-}
-.mu-sec-btn:active {
-  transform: scale(0.88);
-  background: var(--mu-fill-press);
+  background: var(--c-text);
+  color: var(--c-bg);
 }
 
 /* ===== 最近播放：横向卡片轨 ===== */
@@ -410,6 +527,154 @@
   color: var(--c-hint);
 }
 
+/* ===== 我的：名片 ===== */
+/* 头像 + 昵称 + 签名一横排。头像本身就是编辑入口，不另摆一颗「编辑资料」按钮 ——
+ * 顶栏右上那颗笔已经是同一件事，摆两个入口只会让人以为是两件事 */
+.mu-me-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.mu-me-face {
+  flex: none;
+  width: 72px;
+  height: 72px;
+  padding: 3px;
+  border-radius: 50%;
+  background: var(--mu-fill);
+  transition: transform 0.15s var(--ease);
+}
+.mu-me-face img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--mu-cover-bg);
+}
+.mu-me-face:active { transform: scale(0.95); }
+
+.mu-me-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.mu-me-nick {
+  font-size: var(--page-title-size);
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--c-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mu-me-sign {
+  margin-top: 6px;
+  font-size: var(--row-value-size);
+  line-height: 1.4;
+  color: var(--c-sub);
+  /* 签名最多两行：再长就把分段条挤下去了 */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 还没填的那一档：占位文案压到最弱，一眼看得出是「空着」而不是内容 */
+.mu-me-nick.is-empty,
+.mu-me-sign.is-empty { color: var(--c-hint); }
+
+/* ===== 我的：歌单 / 电台 ===== */
+/* 分段卡槽借 setting-api.css 的 .api-tabs，这里只调它与名片之间的距离 */
+.mu-me-tabs { margin-top: 22px; }
+
+.mu-me-panel { display: none; }
+.mu-me-panel.is-active { display: block; }
+
+/* 列表与分段条之间留一档，与 .api-section-label 的上边距同高 */
+.mu-me-panel > .mu-rows { margin-top: 18px; }
+
+/* 新建歌单摆在列表末尾、整宽一颗：分段条右边塞不下加号，
+ * 而「建一张新的」本来就该出现在已有的这些下面 */
+.mu-me-add {
+  width: 100%;
+  margin-top: 12px;
+}
+
+/* 电台本期没有内容，只有一段空状态，上下留白由它自己给 */
+.mu-me-panel .mu-empty { padding-top: 56px; }
+
+/* ===== 扫码登录 ===== */
+/* 二维码是中转直接回的 base64，底必须是纯白 —— 夜间模式下跟着主题变深会扫不出来，
+ * 所以这一块是全文件唯一写死颜色的地方 */
+.mu-qr-box {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 200px;
+  height: 200px;
+  margin: 6px auto 0;
+  padding: 10px;
+  border-radius: 18px;
+  background: #ffffff;
+}
+
+.mu-qr-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+/* 取码期间的占位。压在白底上，同样不跟主题走 */
+.mu-qr-load {
+  font-size: var(--row-value-size);
+  line-height: 1.4;
+  text-align: center;
+  color: #999999;
+}
+
+.mu-qr-tip {
+  flex: none;
+  padding: 14px 12px 2px;
+  text-align: center;
+  font-size: var(--row-name-size);
+  line-height: 1.5;
+  white-space: pre-line;
+  color: var(--c-sub);
+  /* 状态文案长短不一，固定两行高，卡片不会随状态跳动 */
+  min-height: 2.6em;
+}
+
+/* ===== 编辑资料弹窗里的头像 ===== */
+.mu-me-hero {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  padding-bottom: 18px;
+}
+
+.mu-me-avatar {
+  width: 92px;
+  height: 92px;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--c-bg);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.15s var(--ease);
+}
+.mu-me-avatar img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--mu-cover-bg);
+}
+.mu-me-avatar:active { transform: scale(0.96); }
+
 /* ===== 歌单详情页：头块 ===== */
 .mu-hero {
   display: flex;
@@ -556,6 +821,10 @@
   bottom: 0;
   z-index: 12;
   padding: 0 12px calc(8px + var(--sab));
+  /* 整块只是个定位壳，不接点击：它的 padding-bottom 把元素一直撑到屏幕底，
+   * 而 z-index 比底栏高 —— 留着 auto 的表现是底栏被这段内边距整条盖死，
+   * 播上歌之后 ME 那颗按钮就再也点不动。真正要接点击的是下面那颗 inner */
+  pointer-events: none;
   transform: translateY(130%);
   visibility: hidden;
   transition:
@@ -570,6 +839,9 @@
     visibility 0s;
 }
 
+/* 主页在最上时抬到底栏之上。安全区已经算在基础内边距里，这里只补底栏那一段 */
+.mu-bar.is-nav { padding-bottom: calc(8px + var(--sab) + var(--mu-nav-h)); }
+
 .mu-bar-inner {
   position: relative;
   display: flex;
@@ -580,6 +852,7 @@
   background: var(--c-surface-2);
   box-shadow: var(--shadow-md);
   overflow: hidden;                     /* 进度线要被圆角切住 */
+  pointer-events: auto;                 /* 外壳是 none，点击靶区收在这一块上 */
 }
 
 /* 顶边那条进度线：整块唯一表示「走到哪儿了」的地方，宽度由 JS 写 --mu-p */
@@ -989,6 +1262,9 @@
   .mu-sec-btn:active,
   .mu-rail-item:active,
   .mu-act:active,
+  .mu-daily:active,
+  .mu-me-face:active,
+  .mu-me-avatar:active,
   .mu-bar-btn:active,
   .mu-ctrl-btn:active,
   .mu-foot-btn:active,
