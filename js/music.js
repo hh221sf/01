@@ -12,7 +12,8 @@
 // 播放分两条路，由曲目有没有 nid（网易云 id）决定：
 //   有 nid  →  <audio> 放 meting 的真实音频，进度来自 timeupdate
 //   没有    →  250ms 的心跳推进进度，到时长自动切下一首
-// 内置那两首是虚构占位、没有音源，走的是后一条 —— 详见设计文档《为什么是模拟播放》。
+// 内置四首带 nid，走前一条；后一条留给没有音源的曲目（例如以后上传的 MP3）。
+// 歌词也认 nid，播放器页点封面翻到歌词面 —— 见 muToggleLyric()。
 
 var MU_KEY_LISTS = 'music.playlists'
 var MU_KEY_LIKES = 'music.likes'
@@ -39,6 +40,12 @@ var MU_SEARCH_NOTE = '搜索结果来自网易云音乐'
 var MU_PLAY_NOTE = '内置歌曲为固定曲目，登录即可获取实时推荐'
 var MU_UPLOAD_NOTE = '上传 MP3 还没接入，本期只有入口'
 var MU_RADIO_EMPTY = '电台还没有内容\n以后从这里进电台节目'
+// 歌词面上那句话，键是这首歌词的状态
+var MU_LYRIC_NOTE = {
+  load: '歌词加载中',
+  none: '这首没有歌词',
+  fail: '歌词没拉到\n检查网络后重新打开'
+}
 var MU_LIST_EMPTY = '这张歌单还是空的\n从首页的推荐里加，或者上传自己的 MP3'
 
 // 扫码登录那张卡上的状态文案，键是中转透传的网易云状态码
@@ -55,7 +62,7 @@ var MU_PANEL_META = {
   me:   { title: '我的', eyebrow: 'ME' }
 }
 var MU_NAV = [
-  { id: 'home', label: 'home', icon: 'music-note' },
+  { id: 'home', label: 'home', icon: 'music-slider' },
   { id: 'me',   label: 'me',   icon: 'user' }
 ]
 var MU_ME_TABS = ['lists', 'radio']
@@ -65,12 +72,22 @@ var MU_MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
                  'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
 
 // ===== 内置曲目 =====
-// 全部为虚构曲目，不指向任何真实作品。dur 是秒，没有 nid 与 pic ——
-// 没有 nid 就没有音源，走模拟播放；没有 pic 就用图标封面。
-// 未登录时首页推荐摆的就是这两首
+// 未登录时首页推荐摆的就是这四首。dur 是秒。
+// id 沿用全站的 'n' + 网易云 id：搜索或歌单里撞上同一首时按 id 就认成一首，不会重复出现。
+// nid 是音源与歌词的凭据，两者都走 meting
 var MU_SONGS = [
-  { id: 's01', name: '晚风收音机', artist: '梧桐街', album: '夜航班', dur: 214 },
-  { id: 's02', name: '楼下便利店', artist: '梧桐街', album: '夜航班', dur: 242 }
+  { id: 'n460112012', nid: '460112012', name: '太阳', artist: '邱振哲',
+    album: '太阳', dur: 262,
+    pic: 'https://p4.music.126.net/L19gE52KZ7KIUGM5HMJ_EA==/109951173481075259.jpg' },
+  { id: 'n3333988321', nid: '3333988321', name: '一半一半', artist: 'Top Barry',
+    album: '一半一半', dur: 235,
+    pic: 'https://p4.music.126.net/EgbPD3CwVQojZ4OWse4YrA==/109951172511748152.jpg' },
+  { id: 'n82532', nid: '82532', name: '最好的我', artist: '房祖名 / 龚芝怡',
+    album: '乱', dur: 313,
+    pic: 'https://p4.music.126.net/5iM3nVTJHpAPJetxLiIdig==/109951169664174099.jpg' },
+  { id: 'n551400874', nid: '551400874', name: 'April Encounter', artist: '很美味',
+    album: '四月邂逅', dur: 209,
+    pic: 'https://p4.music.126.net/dHea1IM0_f0t23Woicehxw==/109951163243188849.jpg' }
 ]
 
 // ===== 封面图标 =====
@@ -100,6 +117,11 @@ var _muTimer = null
 var _muLastTs = 0
 var _muAudio = null           // 唯一那个 <audio>，懒建。只有带 nid 的曲目用得上
 var _muSeeking = false        // 拖进度条期间心跳不许回写滑块
+
+// ===== 歌词 =====
+var _muLyrics = {}            // 缓存：曲目 id -> {state, lines}，「没有歌词」也缓存，不重复请求
+var _muLyricOn = false        // 播放器页翻到歌词面了
+var _muLyricAt = -1           // 当前高亮的行号，没变就不动 DOM
 
 // ===== 页面状态 =====
 var _muPanel = 'home'         // 主页当前面板，home | me
@@ -254,12 +276,19 @@ function muLoggedIn() {
   return !!(_muSess && _muSess.cookie)
 }
 
-// 曲目表只存网络来的：内置那两首每次由 MU_SONGS 打底，存进去只是白占地方
+function muIsBuiltin(id) {
+  for (var i = 0; i < MU_SONGS.length; i++) if (MU_SONGS[i].id === id) return true
+  return false
+}
+
+// 曲目表只存网络来的：内置那几首每次由 MU_SONGS 打底，存进去只是白占地方。
+// 内置的现在也带 nid，光看 nid 已经分不出来了，得按 id 挡一道 ——
+// 否则快照会盖住 MU_SONGS，以后改内置曲目对老用户不生效
 function muSaveTracks() {
   var out = []
   for (var id in _muTracks) {
     if (!_muTracks.hasOwnProperty(id)) continue
-    if (_muTracks[id].nid) out.push(_muTracks[id])
+    if (_muTracks[id].nid && !muIsBuiltin(id)) out.push(_muTracks[id])
   }
   storeSet(MU_KEY_TRACKS, out)
 }
@@ -434,6 +463,12 @@ function muNodeList(nodes) {
   return out
 }
 
+function muElFromHtml(html) {
+  var box = document.createElement('div')
+  box.innerHTML = html
+  return box.firstElementChild
+}
+
 function muToggleClass(el, cls, on) {
   if (!el) return
   if (on) el.classList.add(cls)
@@ -525,7 +560,10 @@ function muCacheEls() {
     searchResult: _muSearchEl.querySelector('[data-box="result"]'),
     searchEmpty: _muSearchEl.querySelector('.mu-empty'),
 
-    art: _muPlayerEl.querySelector('.mu-player-art'),
+    stage: _muPlayerEl.querySelector('.mu-player-art'),
+    art: _muPlayerEl.querySelector('.mu-player-cover'),
+    lyric: _muPlayerEl.querySelector('.mu-lyric'),
+    lyricList: _muPlayerEl.querySelector('.mu-lyric-list'),
     pName: _muPlayerEl.querySelector('.mu-player-name'),
     pSub: _muPlayerEl.querySelector('.mu-player-sub'),
     range: _muPlayerEl.querySelector('.mu-range'),
@@ -742,7 +780,13 @@ function muPlayerHtml() {
          '</div>' +
 
          '<div class="mu-player-body">' +
-           '<div class="mu-player-art"></div>' +
+           // 封面与歌词占同一块地，点一下翻面。歌词那面自己滚，所以不是 <button>：
+           // 按钮里再套一个可滚动区，iOS 上滚动会被按压态吃掉
+           '<div class="mu-player-art" data-act="lyric" role="button" tabindex="0"' +
+                ' aria-label="显示歌词">' +
+             '<div class="mu-player-cover"></div>' +
+             '<div class="mu-lyric" hidden><div class="mu-lyric-list"></div></div>' +
+           '</div>' +
 
            '<div class="mu-player-meta">' +
              '<div class="mu-player-name"></div>' +
@@ -927,7 +971,7 @@ function muMeModalHtml() {
                '<div class="mu-name-label">昵称</div>' +
                '<div class="api-field-box">' +
                  '<input class="api-input" type="text" data-field="nick" aria-label="昵称"' +
-                       ' placeholder="别人看到的名字" maxlength="' + MU_NICK_MAX + '"' +
+                       ' placeholder="音乐软件昵称" maxlength="' + MU_NICK_MAX + '"' +
                        ' autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">' +
                '</div>' +
              '</div>' +
@@ -935,7 +979,7 @@ function muMeModalHtml() {
                '<div class="mu-name-label">签名</div>' +
                '<div class="api-field-box">' +
                  '<input class="api-input" type="text" data-field="sign" aria-label="签名"' +
-                       ' placeholder="一句话，挂在名字下面" maxlength="' + MU_SIGN_MAX + '"' +
+                       ' placeholder="一句文案，显示在昵称下方" maxlength="' + MU_SIGN_MAX + '"' +
                        ' autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">' +
                '</div>' +
              '</div>' +
@@ -1046,10 +1090,18 @@ function muImgFallback(e) {
 
 function muOnKeydown(e) {
   if (e.key !== 'Enter' && e.key !== ' ') return
+
   var row = e.target.closest('[data-musong][role="button"]')
-  if (!row) return
-  e.preventDefault()                      // 空格默认是滚动一屏
-  muPlaySongFrom(row.getAttribute('data-musong'), row.getAttribute('data-scope'))
+  if (row) {
+    e.preventDefault()                    // 空格默认是滚动一屏
+    muPlaySongFrom(row.getAttribute('data-musong'), row.getAttribute('data-scope'))
+    return
+  }
+
+  var act = e.target.closest('[data-act][role="button"]')
+  if (!act) return
+  e.preventDefault()
+  muHandleAction(act.getAttribute('data-act'))
 }
 
 function muOnClick(e) {
@@ -1092,6 +1144,7 @@ function muHandleAction(act) {
   if (act === 'shuffle') { muToggleShuffle(); return }
   if (act === 'repeat') { muCycleRepeat(); return }
   if (act === 'like') { muToggleLike(muCurrentId()); return }
+  if (act === 'lyric') { muToggleLyric(); return }
   if (act === 'queue') { muOpenQueueModal(); return }
   if (act === 'queue-close') { muHideModal(_muEls.queueModal); return }
 
@@ -1205,21 +1258,37 @@ function muRenderDaily() {
   _muEls.dailySub.textContent = _muReco.length + ' 首 · 今日歌单'
 }
 
+function muRailItemHtml(s) {
+  return '<button class="mu-rail-item" type="button" data-musong="' + s.id + '" data-scope="recent">' +
+           muSongCoverHtml('is-rail', 30, s, muNowMarkHtml(s.id)) +
+           '<span class="mu-rail-name">' + escapeHtml(s.name) + '</span>' +
+           '<span class="mu-rail-sub">' + escapeHtml(s.artist) + '</span>' +
+         '</button>'
+}
+
+// 换歌只是把这首挪到队首，所以按 id 认领已有节点、只挪位置，不整片重写：
+// 重写会重建每张封面的 <img>，缓存命中也要重新解码一帧，看上去就是全排一起闪
 function muRenderRecent() {
   var ids = _muRecent || []
-  var html = ''
+  var box = _muEls.rail
+  var old = {}
+  var kids = muNodeList(box.children)
+  for (var k = 0; k < kids.length; k++) old[kids[k].getAttribute('data-musong')] = kids[k]
+
+  var count = 0
   for (var i = 0; i < ids.length; i++) {
     var s = muSongById(ids[i])
     if (!s) continue
-    html += '<button class="mu-rail-item" type="button" data-musong="' + s.id + '" data-scope="recent">' +
-              muSongCoverHtml('is-rail', 30, s, muNowMarkHtml(s.id)) +
-              '<span class="mu-rail-name">' + escapeHtml(s.name) + '</span>' +
-              '<span class="mu-rail-sub">' + escapeHtml(s.artist) + '</span>' +
-            '</button>'
+    var el = old[s.id]
+    if (el) delete old[s.id]
+    else el = muElFromHtml(muRailItemHtml(s))
+    box.appendChild(el)                  // 已在轨道里的节点是移位，不是重建
+    count++
   }
-  _muEls.rail.innerHTML = html
+  for (var id in old) if (old.hasOwnProperty(id)) box.removeChild(old[id])
+
   // 一首都没听过时整节收掉：留一个空轨道只是在说「这里以后会有东西」
-  _muEls.recentSec.hidden = !html
+  _muEls.recentSec.hidden = !count
 }
 
 function muRenderLists() {
@@ -1787,7 +1856,7 @@ function muFillSongModal() {
 
   var liked = muIsLiked(s.id)
   var html =
-    muOptHtml('play', 'song-play', '播放这首', '', true) +
+    muOptHtml('play-circle', 'song-play', '播放这首', '', true) +
     muOptHtml('heart', 'song-like', liked ? '取消喜欢' : '加入我喜欢', '') +
     muOptHtml('plus', 'song-add', '加入歌单', '')
 
@@ -2196,12 +2265,12 @@ function muAudioEl() {
     if (Math.abs(s.dur - _muAudio.duration) < 1) return
     s.dur = Math.round(_muAudio.duration)
     muSaveTracks()
-    muFillPlayer(s)
+    // 变的只有时长：进度条量程、总时长读数，加上列表里那一格（搜索结果本来是空的）。
+    // 重排列表或重填播放器会让封面重建一次，那就是白闪
+    _muEls.range.max = String(s.dur)
+    _muEls.tEnd.textContent = muClock(s.dur)
     muPaintProgress()
-    muRenderReco()
-    muRenderRecent()
-    if (_muListId) muFillList()
-    if (_muQuery.trim()) muRenderSearch()   // 搜索结果那一行的时长本来是空的，补上
+    muPaintSongDur(s)
   })
 
   _muAudio.addEventListener('ended', function() { muTrackEnded() })
@@ -2302,16 +2371,43 @@ function muOnTrackChange() {
   muPushRecent(s.id)
   muFillPlayer(s)
   muPaintPlaying()
-  muPaintProgress()
   muPaintLike()
+  // 歌词换成新歌的再画进度：muPaintProgress() 尾巴上要按新歌词定位高亮
+  if (_muLyricOn) muLoadLyric(s)
+  muPaintProgress()
   muShowBar()
 
-  // 「正在播放」的标记散在三张页面的行里，换歌要整片重排一次。
-  // 只有换歌才走这里，心跳每 250ms 那一次不碰列表
+  // 「正在播放」的标记散在三张页面的行里，但只挪标记、不重排列表：
+  // 重排会重建每行封面的 <img>，所有封面一起闪。最近播放的顺序变了，走它自己的挪位
   muRenderRecent()
-  muRenderReco()
-  if (_muListId) muFillList()
-  if (_muQuery.trim()) muRenderSearch()
+  muPaintNowRows()
+}
+
+// 把 is-now 与均衡器标记搬到当前这首上，其余行原地留着
+function muPaintNowRows() {
+  var cur = muCurrentId()
+  var rows = muNodeList(document.querySelectorAll('[data-musong]'))
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i]
+    var now = row.getAttribute('data-musong') === cur
+    muToggleClass(row, 'is-now', now)
+
+    var cover = row.querySelector('.mu-cover')
+    if (!cover) continue
+    var mark = cover.querySelector('.mu-cover-now')
+    if (now && !mark) cover.insertAdjacentHTML('beforeend', muNowMarkHtml(cur))
+    else if (!now && mark) cover.removeChild(mark)
+  }
+}
+
+// 时长回填同理：只改那一格读数
+function muPaintSongDur(song) {
+  var rows = muNodeList(document.querySelectorAll('[data-musong]'))
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i].getAttribute('data-musong') !== song.id) continue
+    var cell = rows[i].querySelector('.mu-row-time')
+    if (cell) cell.textContent = song.dur ? muClock(song.dur) : ''
+  }
 }
 
 function muPushRecent(songId) {
@@ -2355,6 +2451,7 @@ function muPaintProgress() {
   if (!_muSeeking) _muEls.range.value = String(Math.floor(pos))
   muPaintSeek(pos)
   _muEls.barProg.style.setProperty('--mu-p', (pos / s.dur * 100) + '%')
+  muPaintLyric(false)
 }
 
 // 只改读数与填充比例，不动播放位置：拖动过程中也走这里
@@ -2382,6 +2479,114 @@ function muPaintLike() {
   _muEls.pLike.setAttribute('aria-label', on ? '取消喜欢' : '喜欢')
 }
 
+// ===== 歌词 =====
+// 点封面区翻到歌词面，再点翻回封面。歌词只在翻开时才拉、才更新 DOM
+function muToggleLyric() {
+  _muLyricOn = !_muLyricOn
+  _muEls.art.hidden = _muLyricOn
+  _muEls.lyric.hidden = !_muLyricOn
+  _muEls.stage.setAttribute('aria-label', _muLyricOn ? '显示封面' : '显示歌词')
+  if (!_muLyricOn) return
+
+  muLoadLyric(muCurrent())
+  muPaintLyric(true)
+}
+
+// 一首只拉一次，「没有歌词」和「拉失败」也缓存 —— 否则每次翻面都重发一遍
+function muLoadLyric(s) {
+  if (!s) return
+  if (_muLyrics[s.id]) { muRenderLyric(s); return }
+
+  if (!s.nid) { _muLyrics[s.id] = { state: 'none', lines: [] }; muRenderLyric(s); return }
+
+  _muLyrics[s.id] = { state: 'load', lines: [] }
+  muRenderLyric(s)
+
+  var id = s.id
+  muNetLyric(s.nid).then(function(text) {
+    var lines = muParseLrc(text)
+    _muLyrics[id] = { state: lines.length ? 'ok' : 'none', lines: lines }
+  }, function() {
+    _muLyrics[id] = { state: 'fail', lines: [] }
+  }).then(function() {
+    var cur = muCurrent()
+    if (!cur || cur.id !== id) return     // 等歌词的这会儿已经换歌了，这批不要落到新歌上
+    muRenderLyric(cur)
+    muPaintLyric(true)
+  })
+}
+
+// LRC：一行可以挂多个时间标签（副歌复用同一句），毫秒位有两位也有三位。
+// 只留有字的行，作词 / 作曲那几行本身带时间标签，照常当歌词显示
+function muParseLrc(text) {
+  var out = []
+  var raw = typeof text === 'string' ? text.split('\n') : []
+  for (var i = 0; i < raw.length; i++) {
+    var words = raw[i].replace(/\[[^\]]*\]/g, '').trim()
+    if (!words) continue
+    var tags = raw[i].match(/\[\d+:\d+(?:[.:]\d+)?\]/g)
+    if (!tags) continue
+    for (var j = 0; j < tags.length; j++) {
+      var m = /\[(\d+):(\d+)(?:[.:](\d+))?\]/.exec(tags[j])
+      out.push({ t: Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number('0.' + m[3]) : 0),
+                 text: words })
+    }
+  }
+  out.sort(function(a, b) { return a.t - b.t })
+  return out
+}
+
+function muRenderLyric(s) {
+  var got = s ? _muLyrics[s.id] : null
+  _muLyricAt = -1
+
+  // 拿不到歌词时整块居中摆一句话，不留空白
+  if (!got || got.state !== 'ok') {
+    _muEls.lyricList.className = 'mu-lyric-list is-note'
+    _muEls.lyricList.textContent = MU_LYRIC_NOTE[got ? got.state : 'load'] || MU_LYRIC_NOTE.none
+    return
+  }
+
+  var html = ''
+  for (var i = 0; i < got.lines.length; i++) {
+    html += '<p class="mu-lyric-line">' + escapeHtml(got.lines[i].text) + '</p>'
+  }
+  _muEls.lyricList.className = 'mu-lyric-list'
+  _muEls.lyricList.innerHTML = html
+  _muEls.lyric.scrollTop = 0
+}
+
+// 高亮跟着 _muPos 走，滚到中间。行号没变就直接返回 ——
+// 这个函数每 250ms 被 muPaintProgress() 调一次，不能每次都写 DOM
+function muPaintLyric(force) {
+  if (!_muLyricOn) return
+  var s = muCurrent()
+  var got = s ? _muLyrics[s.id] : null
+  if (!got || got.state !== 'ok') return
+
+  var at = -1
+  for (var i = 0; i < got.lines.length; i++) {
+    if (got.lines[i].t > _muPos) break
+    at = i
+  }
+  if (at === _muLyricAt && !force) return
+  var last = _muLyricAt
+  _muLyricAt = at
+
+  var lines = _muEls.lyricList.children
+  for (var j = 0; j < lines.length; j++) muToggleClass(lines[j], 'is-on', j === at)
+
+  // 一行一行推进时平滑滚；拖进度条 / 换歌 / 刚翻开是几十行的跨度，
+  // 平滑滚过去要爬好几秒，那几秒里高亮不在屏上，直接跳
+  var el = at < 0 ? null : lines[at]
+  var far = force || last < 0 || at < 0 || Math.abs(at - last) > 1
+  _muEls.lyric.style.scrollBehavior = far ? 'auto' : ''
+  _muEls.lyric.scrollTop = el
+    ? el.offsetTop - _muEls.lyric.clientHeight / 2 + el.offsetHeight / 2
+    : 0
+  _muEls.lyric.style.scrollBehavior = ''
+}
+
 // ===== 队列弹窗 =====
 function muOpenQueueModal() {
   if (!_muQueue.length) return
@@ -2394,7 +2599,7 @@ function muOpenQueueModal() {
     html += '<button class="mu-opt' + (i === _muIndex ? ' is-now' : '') + '" type="button"' +
                    ' data-jump="' + i + '">' +
               '<span class="mu-opt-ico">' +
-                '<re-icon icon="' + (i === _muIndex ? 'soundwave' : 'music-note') + '" size="18"></re-icon></span>' +
+                '<re-icon icon="' + (i === _muIndex ? 'soundwave' : 'music-note2') + '" size="18"></re-icon></span>' +
               '<span class="mu-opt-name">' + escapeHtml(s.name + ' — ' + s.artist) + '</span>' +
               '<span class="mu-opt-side">' + muClock(s.dur) + '</span>' +
             '</button>'
@@ -2569,6 +2774,8 @@ function muOpenPlayer() {
   if (!muCurrent()) return
   muHideBar()                            // 迷你条与播放器是同一块，不同时出现
   muShowPage(_muPlayerEl)
+  // 上次退出时停在歌词面：重新定位一次高亮，页收起期间进度还在走
+  if (_muLyricOn) { muLoadLyric(muCurrent()); muPaintLyric(true) }
 }
 
 function muClosePlayer() {

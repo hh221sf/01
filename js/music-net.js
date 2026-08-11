@@ -48,8 +48,9 @@ function muNetQuery(params) {
   return out.length ? '?' + out.join('&') : ''
 }
 
-// fetch + 超时 + 解 JSON。超时用 AbortController，没有它就只等 fetch 自己结束
-function muNetFetch(url) {
+// fetch + 超时 + 解 JSON。超时用 AbortController，没有它就只等 fetch 自己结束。
+// asText：歌词接口回的是 text/plain 的 LRC 原文，那一路不走 JSON
+function muNetFetch(url, asText) {
   var init = { method: 'GET', mode: 'cors', credentials: 'omit', cache: 'no-store' }
   var ctrl = null
   var timer = null
@@ -68,6 +69,7 @@ function muNetFetch(url) {
     fetch(url, init).then(function(res) {
       if (timer !== null) { clearTimeout(timer); timer = null }
       if (!res.ok) { reject(new Error('接口返回 ' + res.status)); return }
+      if (asText) return res.text().then(resolve, function() { reject(new Error('读不出正文')) })
       return res.json().then(resolve, function() { reject(new Error('返回的不是 JSON')) })
     }, function(err) {
       if (timer === null) return                 // 超时已经 reject 过，abort 触发的这次忽略
@@ -95,6 +97,11 @@ function muNetMeting(type, id) {
 // 播放地址不用先请求：meting 的 url 接口本身就是 302 到真实 mp3，直接喂给 <audio>
 function muNetPlayUrl(nid) {
   return MU_METING + muNetQuery({ server: 'netease', type: 'url', id: nid })
+}
+
+// 歌词回的是 LRC 原文，解析交给 music.js
+function muNetLyric(nid) {
+  return muNetFetch(MU_METING + muNetQuery({ server: 'netease', type: 'lrc', id: nid }), true)
 }
 
 // ===== 曲目归一化 =====

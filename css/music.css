@@ -961,12 +961,71 @@
   padding: 12px 0;
 }
 
+.mu-player-art { cursor: pointer; }
+
 /* 暂停时整块缩一点，是全页唯一的「停了」的体态提示 */
 .mu-player-art .mu-cover {
   box-shadow: var(--shadow-lg);
   transition: transform 0.35s var(--ease);
 }
 .mu-player-page.is-paused .mu-player-art .mu-cover { transform: scale(0.94); }
+
+/* ===== 歌词面 ===== */
+/* 与封面同占 .mu-player-art 这一块，翻面只换 hidden，进度条以下的位置一点不动 */
+.mu-player-cover {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mu-lyric {
+  align-self: stretch;
+  position: relative;                  /* 行的 offsetTop 要相对这里算 */
+  width: 100%;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  /* 上下淡出，滚动的头尾不会硬切在进度条和歌名上 */
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 15%, #000 85%, transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 15%, #000 85%, transparent);
+}
+.mu-lyric::-webkit-scrollbar { display: none; }
+
+/* 上下各留半屏：第一行和最后一行也能滚到正中间 */
+.mu-lyric-list {
+  padding: 45% 0;
+  text-align: center;
+}
+
+.mu-lyric-line {
+  margin: 0;
+  padding: 9px 6px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--c-sub);
+  transition: color 0.25s var(--ease), transform 0.25s var(--ease);
+}
+
+.mu-lyric-line.is-on {
+  color: var(--c-text);
+  font-weight: 600;
+  transform: scale(1.05);
+}
+
+/* 加载中 / 没有歌词：整块居中摆一句话 */
+.mu-lyric-list.is-note {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  white-space: pre-line;
+  text-align: center;
+  font-size: var(--row-name-size);
+  line-height: 1.6;
+  color: var(--c-sub);
+}
 
 .mu-player-meta {
   flex: none;
@@ -1255,6 +1314,9 @@
     transform: none;
     transition: none;
   }
+  .mu-lyric { scroll-behavior: auto; }
+  .mu-lyric-line,
+  .mu-lyric-line.is-on { transform: none; transition: none; }
   .mu-page .api-back:active,
   .mu-list-page .api-back:active,
   .mu-search-page .api-back:active,
