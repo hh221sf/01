@@ -294,6 +294,10 @@ function openApp(appId) {
     openMusicPage()               // music.js 提供
     return
   }
+  if (appId === 'terminal') {
+    openTerminalPage()            // terminal.js 提供
+    return
+  }
 
   showDevBanner(app.name)
 }

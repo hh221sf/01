@@ -27,3 +27,13 @@
 /auth202608/*
   Cache-Control: no-store
   X-Robots-Tag: noindex, nofollow
+
+# MCP 中转。同上，Function 里已经发了 no-store，这里兜一道
+/mcp-relay
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow
+
+# OAuth 回调地址不该被收录
+/auth/mcp-callback.html
+  Cache-Control: no-store
+  X-Robots-Tag: noindex, nofollow

@@ -1,5 +1,5 @@
 {
   "version": 1,
-  "include": ["/auth202608", "/auth202608/*"],
+  "include": ["/auth202608", "/auth202608/*", "/mcp-relay", "/mcp-client.json"],
   "exclude": []
 }

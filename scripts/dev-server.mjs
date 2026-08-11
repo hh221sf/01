@@ -11,6 +11,7 @@ import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { join, normalize, extname, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
+import { Readable } from 'node:stream'
 
 const ROOT = resolve(import.meta.dirname, '..')
 const PORT = Number(process.env.PORT) || 4100
@@ -121,12 +122,110 @@ async function handleDashApi(req, res, path) {
   }
 }
 
+// 终端页的 MCP 中转，对应线上的 functions/mcp-relay.js。协议一模一样，
+// 只有一处故意不同：本地允许把 127.0.0.1 当目标，否则本机跑的 MCP 服务器没法调试
+const RELAY = '/mcp-relay'
+const RELAY_PREFIX = 'x-mcp-h-'
+const RELAY_DENY = new Set([
+  'host', 'cookie', 'cookie2', 'referer', 'origin', 'connection', 'keep-alive',
+  'transfer-encoding', 'upgrade', 'te', 'trailer', 'proxy-authorization', 'content-length'
+])
+const RELAY_PASS = [
+  'content-type', 'mcp-session-id', 'mcp-protocol-version', 'www-authenticate',
+  'retry-after', 'cache-control', 'x-accel-buffering'
+]
+// 中转自己的错要带这个头，前端才不会把它当成 MCP 服务器返回的 JSON-RPC 错误
+const RELAY_ERROR_MARK = 'X-MCP-Relay-Error'
+
+function relayError(res, code, body) {
+  res.setHeader(RELAY_ERROR_MARK, '1')
+  json(res, code, body)
+}
+
+function relayCors(res, origin) {
+  res.setHeader('Access-Control-Allow-Origin', origin || '*')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, X-MCP-Target, X-MCP-H-*')
+  res.setHeader('Access-Control-Expose-Headers', RELAY_PASS.concat([RELAY_ERROR_MARK]).join(', '))
+  res.setHeader('Vary', 'Origin')
+}
+
+async function handleRelay(req, res) {
+  const origin = req.headers.origin || '*'
+  relayCors(res, origin)
+
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end() }
+  if (!['GET', 'POST', 'DELETE'].includes(req.method)) {
+    return relayError(res, 405, { error: 'method_not_allowed', message: '只支持 GET / POST / DELETE。' })
+  }
+
+  const raw = req.headers['x-mcp-target']
+  if (!raw) return relayError(res, 400, { error: 'no_target', message: '缺少 X-MCP-Target 头。' })
+  let target
+  try { target = new URL(raw) } catch { return relayError(res, 400, { error: 'bad_target', message: '目标地址不是合法 URL。' }) }
+  if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+    return relayError(res, 400, { error: 'bad_target', message: '只支持 http / https 目标。' })
+  }
+
+  const headers = {}
+  for (const [name, value] of Object.entries(req.headers)) {
+    const lower = name.toLowerCase()
+    if (lower === 'content-type' || lower === 'accept') headers[lower] = value
+    else if (lower.startsWith(RELAY_PREFIX)) {
+      const real = lower.slice(RELAY_PREFIX.length)
+      if (real && !RELAY_DENY.has(real)) headers[real] = value
+    }
+  }
+
+  const init = { method: req.method, headers, redirect: 'follow', signal: AbortSignal.timeout(60000) }
+  if (req.method === 'POST') {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    init.body = Buffer.concat(chunks)
+  }
+
+  let upstream
+  try {
+    upstream = await fetch(target, init)
+  } catch (err) {
+    return relayError(res, 502, { error: 'upstream_failed', message: '连不上目标：' + String(err?.message ?? err) })
+  }
+
+  const out = { 'Cache-Control': 'no-store' }
+  for (const name of RELAY_PASS) {
+    const value = upstream.headers.get(name)
+    if (value) out[name] = value
+  }
+  res.writeHead(upstream.status, out)
+  if (!upstream.body) return res.end()
+  // SSE 要一边收一边吐，整段 await 会把流式通知压到最后一起到
+  Readable.fromWeb(upstream.body).pipe(res)
+}
+
 const server = createServer(async (req, res) => {
   let path
   try {
     path = decodeURIComponent(new URL(req.url, `http://${HOST}`).pathname)
   } catch {
     return json(res, 400, { error: 'bad_url' })
+  }
+
+  if (path === RELAY) return handleRelay(req, res)
+
+  // 线上由 functions/mcp-client.json.js 生成，本地照抄一份，两边的 client_id 都必须等于自身地址
+  if (path === '/mcp-client.json') {
+    const origin = `http://localhost:${PORT}`
+    return json(res, 200, {
+      client_id: origin + '/mcp-client.json',
+      client_name: 'Qu Phone 终端',
+      client_uri: origin,
+      logo_uri: origin + '/icon/icon_192.png',
+      redirect_uris: [origin + '/auth/mcp-callback.html'],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+      application_type: 'web'
+    })
   }
 
   // 必须排在 /api/ 判断之前：看板的接口路径里也带 /api/

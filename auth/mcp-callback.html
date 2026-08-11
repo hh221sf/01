@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+
+  <!-- 视口：与 index.html 逐字一致，不可删除任何内容 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Qu Phone">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#f6f6f6">
+
+  <!-- 授权回调地址不该被收录 -->
+  <meta name="robots" content="noindex, nofollow">
+
+  <link rel="apple-touch-icon" href="/icon/icon_192.png">
+  <link rel="icon" type="image/png" href="/icon/icon_192.png">
+
+  <title>Qu Phone · 授权回调</title>
+
+  <!-- 复用验证页的样式表：它自带全套设计变量与重置，且在公开白名单里，
+       授权服务器把用户丢回来时不管登录态如何都能正常渲染 -->
+  <link rel="stylesheet" href="/auth/verify.css?v=1.3.0">
+</head>
+<body>
+
+  <div class="device-frame">
+    <div class="vf-page">
+      <div class="vf-scroll scroll-area">
+        <div class="vf-card">
+          <div class="vf-brand">
+            <div class="vf-eyebrow">MCP AUTHORIZATION</div>
+            <h1 class="vf-title">授权回调</h1>
+            <p class="vf-lede" id="mcp-cb-text">正在处理…</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/auth/mcp-callback.js?v=1.0.0"></script>
+
+</body>
+</html>
