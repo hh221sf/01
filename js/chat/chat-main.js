@@ -901,6 +901,8 @@ function ctRenderHero() {
 
 // 四个标签都是会话视图，行长得一模一样，只有筛选条件不同
 function ctRenderChats() {
+  if (!_ctListEls.chats) return    // 魔法棒那一轮可能在聊天主页面还没建过时回来
+
   if (_ctTab === 'groups') {
     _ctListEls.chats.innerHTML = ''
     ctPaintEmpty('chats', '群聊功能还在路上')

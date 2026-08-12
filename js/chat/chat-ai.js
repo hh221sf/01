@@ -28,7 +28,8 @@ var AI_SHOT_INTRO = '下面是最近对话里那几条照片消息的原图，�
                     '这些图你是真的看得见的：按图上实际有的东西说话，随消息附的文字描述只是补充，' +
                     '两者对不上时以图为准。'
 
-var _cvAiSeq = 0                 // 序号判废：超时、竞态、切会话共用同一套判断，不引 AbortController
+// 这里不留全局序号：每一路只认自己闭包里的 settled，谁都作废不了谁。
+// 判废按会话归调用方管（chat-room.js 的 _cvAiRun），理由见《28》§11
 
 // ===== 拦在前面的检查（§1）=====
 // 返回 { err } 或 { url, key, model, temperature }
@@ -75,12 +76,10 @@ function cvAiReply(contactId, done) {
   var msgs = cvList(contactId)
   var built = psAssemble({ charId: c.charId, contactId: contactId, msgs: msgs })
 
-  _cvAiSeq++
-  var seq = _cvAiSeq
   var settled = false
 
   function finish(err, plan) {
-    if (settled || seq !== _cvAiSeq) return    // 超时先到、或者这一路已经被作废
+    if (settled) return                        // 超时先到，或者已经出过结果
     settled = true
     done(err, plan)
   }
@@ -91,7 +90,7 @@ function cvAiReply(contactId, done) {
 
   // 原图是异步取的，取回来才知道请求体长什么样 —— 所以整条链路从这里往后都在回调里
   cvAiLoadShots(built.shots, function(shots) {
-    if (settled || seq !== _cvAiSeq) return
+    if (settled) return
     cvAiSend(ep, cvAiMessages(built, shots), finish)
   })
 }

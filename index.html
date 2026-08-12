@@ -161,10 +161,10 @@
   <script src="js/chat/chat-register.js?v=1.2.0"></script>
   <!-- chat-main.js 必须排在 chat-register.js 之后：注册成功后由它接手，
        也要用 profile.js 的 PF_KEY / pfNormalizeList() 读同一份角色数据 -->
-  <script src="js/chat/chat-main.js?v=1.10.0"></script>
+  <script src="js/chat/chat-main.js?v=1.10.1"></script>
   <!-- chat-room.js 必须排在 chat-main.js 之后：会话页要用那边的
        ctFindContact() / ctFace() / ctMyAvatar() / ctRenderChats() 读同一份好友数据 -->
-  <script src="js/chat/chat-room.js?v=2.9.0"></script>
+  <script src="js/chat/chat-room.js?v=2.10.0"></script>
   <!-- chat-wallet.js 由「我的」页点开，解析期不依赖 chat-main.js，排在它之后只为顺序整齐 -->
   <script src="js/chat/chat-wallet.js?v=1.2.0"></script>
   <!-- chat-fav.js 必须排在 chat-room.js 之后：收藏页要用那边的
@@ -192,7 +192,7 @@
   <script src="js/preset.js?v=1.2.0"></script>
   <!-- chat-ai.js 是魔法棒那一路：拼装走 preset.js 的 psAssemble()、落库走 chat-room.js，
        两边都只在点下去那一刻才用到，所以排在它们之后 -->
-  <script src="js/chat/chat-ai.js?v=1.1.0"></script>
+  <script src="js/chat/chat-ai.js?v=1.2.0"></script>
   <script src="js/boot.js?v=1.2.0"></script>
 
   <script src="js/sw-register.js?v=1.0.0"></script>

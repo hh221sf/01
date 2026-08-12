@@ -195,9 +195,9 @@ var _cvId = ''                   // 当前会话的好友 id
 
 var _cvQuote = null              // 正在引用的那条的快照：{ id, me, text }，发出去就清空
 
-// 魔法棒这一轮的编号。退出会话、换好友、再点一次都让它 +1，
-// 回来的旧结果一律作废 —— 落进当前这条会话就是串台
-var _cvAiTurn = 0
+// 哪几条会话正在等回复，{ 好友 id: true }。每条会话只许一路，会话之间互不影响。
+// 退出会话页 / 换好友 / 回桌面都不动它：那一轮照跑，回来照落库（《28》§1.3）
+var _cvAiRun = {}
 
 var _cvPress = null              // 长按记账：{ pointerId, x, y, bubble, timer }
 var _cvPicking = false           // 多选态
@@ -2174,10 +2174,10 @@ function cvSend() {
 // 请求与解析在 chat-ai.js，这里只管「点下去那一刻」和「回来之后怎么落库」。
 // 一次点击 = 一次请求 = 一轮回复：不做流式、不做自动续写、不做后台定时来消息（《28》§0）
 function cvAiTap() {
-  // 与 .cv-send.is-idle 同一个处理：拦在函数入口，不用 disabled
-  if (_cvWandEl.classList.contains('is-idle')) return
-
   var id = _cvId
+  // 与 .cv-send.is-idle 同一个处理：拦在函数入口，不用 disabled
+  if (_cvAiRun[id]) return
+
   var c = ctFindContact(id)
   if (!c) return                             // 好友在别处被删了：什么都不做
 
@@ -2190,26 +2190,34 @@ function cvAiTap() {
     if (_cvInputEl.value.trim()) return
   }
 
-  _cvAiTurn++
-  var turn = _cvAiTurn
-  _cvWandEl.classList.add('is-idle')
+  _cvAiRun[id] = true
+  cvAiPaintWand()
 
   cvAiReply(id, function(err, plan) {
-    // 退出会话页 / 切到另一个好友：这一路作废 —— 结果丢掉、不落库、不弹提示。
-    // 回来的东西属于上一条会话，落进当前这条就是串台
-    if (turn !== _cvAiTurn || _cvId !== id) return
-    _cvWandEl.classList.remove('is-idle')
+    delete _cvAiRun[id]
+    cvAiPaintWand()                          // 人可能已经在别的会话里了，只画当前这条的
 
-    if (err) { showToast(err, 2600); return }
+    // 等这一轮的工夫里好友被删 / 账号注销了：与发送失败同一套，什么都不做也不弹
+    if (!ctFindContact(id)) return
+
+    if (err) { showToast(cvAiErrText(id, err), 2600); return }
     if (!plan) return                        // 静默失败（好友没了这类）
     cvAiApply(id, plan)
   })
 }
 
-// 退出会话页 / 换好友时调：把正在跑的那一路作废，并把魔法棒解锁
-function cvAiCancel() {
-  _cvAiTurn++
-  if (_cvWandEl) _cvWandEl.classList.remove('is-idle')
+// 魔法棒的明暗只是「当前这条会话在不在等回复」的投影，不由谁随手设置
+function cvAiPaintWand() {
+  if (!_cvWandEl) return
+  if (_cvAiRun[_cvId]) _cvWandEl.classList.add('is-idle')
+  else _cvWandEl.classList.remove('is-idle')
+}
+
+// 人已经不在这条会话里了，光一句「回复失败」没头没尾，补上是谁
+function cvAiErrText(id, err) {
+  if (_cvId === id) return err
+  var c = ctFindContact(id)
+  return c ? '「' + ctFace(c).name + '」' + err : err
 }
 
 // 撤回与转账改的是消息对象自身的字段，所以副本里每一条都得是新对象 ——
@@ -2225,6 +2233,11 @@ function cvAiCopy(m) {
 // 整轮攒好写一次：撤回、转账状态、新消息都改完再落一次盘。
 // 绝不半轮落进去 —— 半轮的结果比没有更糟，用户看到的是一段说到一半的话
 function cvAiApply(id, plan) {
+  // 等待期间好友被删 / 账号注销了：整轮丢掉。下面那句 all[id] = next 会把已经删掉的会话
+  // 凭空写回去，剩下一份没有主人、再也读不到的记录（《28》§1.4）
+  var c = ctFindContact(id)
+  if (!c) return
+
   var all = cvAll()
   var had = Object.prototype.hasOwnProperty.call(all, id)
   var before = had ? all[id] : []
@@ -2306,9 +2319,17 @@ function cvAiApply(id, plan) {
     return
   }
 
-  var c = ctFindContact(id)
-  if (c) cvRenderList(ctFace(c))
-  cvScrollBottom()
+  // cvRenderList() 画的是 _cvId 那条，人不在这条会话时调它会把别人的会话重画一遍还滚到底
+  if (cvIsOpen(id)) {
+    cvRenderList(ctFace(c))
+    cvScrollBottom()
+  }
+  ctRenderChats()                            // 人在别处时，会话行的摘要与时间是唯一能看见的动静
+}
+
+// 会话页正开着、并且开的就是这条
+function cvIsOpen(id) {
+  return !!_cvEl && _cvId === id && _cvEl.classList.contains('show')
 }
 
 // ===== 多功能面板 =====
@@ -2919,7 +2940,7 @@ function openChatRoom(contactId) {
     if (!_cvEl) return
   }
 
-  cvAiCancel()                               // 上一条会话还在跑的那一路作废，魔法棒解锁
+  cvAiPaintWand()                            // 这条会话自己在不在等回复，决定魔法棒的明暗
   cvExitPick()                               // 多选态挂在常驻 DOM 上，进来必须是普通聊天的样子
   cvSetQuote(null)                           // 引用条同理，更何况上一次引的是别人会话里的消息
 
@@ -2974,7 +2995,6 @@ function closeChatRoom() {
   cvCloseRcView()
   cvStopPlay()                               // 播放的计时器不能跟着页面滑走还挂着
   cvStopHit()                                // 高亮的计时器同理
-  cvAiCancel()                               // 正在跑的那一轮作废：回来的东西属于这条会话，人已经走了
   cvExitPick()                               // 多选态也不能跟着滑出去，下次进来还得是它
   cvSetQuote(null)                           // 引的是这条会话里的消息，人都退出去了它没有意义
   _cvEl.classList.remove('show')
