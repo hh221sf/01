@@ -450,7 +450,7 @@ function muTotalText(sec) {
 }
 
 function muListSub(p) {
-  if (!p.songs.length) return '还没有歌曲'
+  if (!p.songs.length) return '暂未接入歌曲'
   var total = 0
   var songs = muListSongs(p)
   for (var i = 0; i < songs.length; i++) total += songs[i].dur
@@ -1350,7 +1350,7 @@ function muRenderReco() {
   _muEls.reco.innerHTML = muSongRowsHtml(songs, 'reco')
 
   _muEls.recoEmpty.hidden = !!songs.length
-  _muEls.recoEmpty.textContent = songs.length ? '' : '还没有推荐\n登录网易云之后这里是每日推荐'
+  _muEls.recoEmpty.textContent = songs.length ? '' : '暂未接入推荐\n需登录网易云接入每日推荐'
 
   // 说明那行跟着来源变：登录后摆的是真曲目，再说「示例数据、进度为模拟」就是错的
   _muEls.homeNote.textContent = muLoggedIn() ? '' : MU_PLAY_NOTE

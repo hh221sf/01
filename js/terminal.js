@@ -220,7 +220,7 @@ function tmBuildList() {
     '</div>' +
     '<div class="api-section-label">Servers</div>' +
     '<div class="tm-list"></div>' +
-    '<div class="tm-empty" hidden>还没有添加 MCP 服务器</div>' +
+    '<div class="tm-empty" hidden>暂未添加 MCP 服务器</div>' +
     '<div class="api-btn-row">' +
       '<button class="api-btn api-btn-primary" type="button" data-act="add">添加服务器</button>' +
     '</div>' +
@@ -646,7 +646,7 @@ function tmBuildEdit() {
               ' autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">' +
       '</div>' +
     '</div>' +
-    '<div class="tm-hint">填 Streamable HTTP 的那个地址。协议版本由终端自动探测，不用选。</div>' +
+    '<div class="tm-hint">填 Streamable HTTP 地址。协议版本由终端探测。</div>' +
 
     '<div class="api-section-label">Route</div>' +
     '<div class="api-tabs" role="tablist" style="--api-tab-n: 2; --api-tab-i: 0">' +
@@ -660,7 +660,7 @@ function tmBuildEdit() {
     '</div>' +
     '<div class="tm-hint" data-hint="route"></div>' +
     '<div class="api-field" data-when="relay">' +
-      '<label class="api-field-label" for="tm-relay">中转地址（留空用本站自带的）</label>' +
+      '<label class="api-field-label" for="tm-relay">中转地址「留空使用本站自带，无法保证稳定性」</label>' +
       '<div class="api-field-box">' +
         '<input id="tm-relay" class="api-input" type="url" inputmode="url" placeholder="' + MCP_RELAY_DEFAULT + '"' +
               ' autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">' +
@@ -769,8 +769,8 @@ function tmSetRoute(route) {
   }
   _tmEditEl.querySelector('[data-when="relay"]').hidden = _tmEditDraft.route !== 'relay'
   _tmEditEl.querySelector('[data-hint="route"]').textContent = _tmEditDraft.route === 'relay'
-    ? '请求经本站服务端转发。大部分 MCP 服务器不给浏览器发跨源头，这一档兼容性最好。'
-    : '浏览器直接连过去，令牌不出设备。只有对方主动放行跨源时才连得上。'
+    ? '请求经本站服务端转发。'
+    : '只有服务器主动放行跨源时才可使用直连。'
 }
 
 function tmSetAuthMode(mode) {

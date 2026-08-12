@@ -1997,12 +1997,14 @@
 
 /* ===== 照片气泡 ===== */
 /* 气泡里只有一张图：内边距与底色都要清掉，留着就成了「一张图外面套了个气泡」，不像照片。
- * 全站只有这一张占位图，见 PROMPT/21_聊天会话页.md §16。
- * 比例写死 1:1 与那张图同值 —— 图还没加载完时高度就已经占住，列表不会跳一下 */
+ * 比例由 JS 按图的真实宽高写在 style 上（裁到 3:4 ～ 4:3，见 PROMPT/21_聊天会话页.md §16）——
+ * 图是异步填进来的，先占住高度列表才不会跳一下。这里的 1 只是兜底 */
 .cv-bubble.cv-photo {
   display: block;
   width: 176px;
+  aspect-ratio: 1;
   padding: 0;
+  background: var(--c-surface);  /* 图填进来之前这块不是一个空洞 */
   overflow: hidden;              /* 图要被气泡的圆角裁住，否则会顶出四个直角 */
   cursor: pointer;
   -webkit-user-select: none;     /* 长按是弹菜单，不该顺手选中这张图 */
@@ -2010,29 +2012,31 @@
   transition: transform 0.15s var(--ease);
 }
 
-/* 底色清掉：图铺满整张气泡，任何一侧漏出底色都是没对齐 */
+/* 气泡自己那层底色清掉：这一块由上面那条统一给灰底，两侧不分你我 */
 .cv-row.is-me .cv-bubble.cv-photo,
 .cv-row.is-ta .cv-bubble.cv-photo {
-  background: none;
+  background: var(--c-surface);
 }
 
 /* 按压缩整张图：这张图本身就是一颗按钮（开详情），与另外三张卡同一个处理 */
 .cv-bubble.cv-photo:active { transform: scale(0.97); }
 
+/* cover：气泡里这张按比例裁着显示。裁只发生在看的这一层，
+ * 存下来的始终是完整的一张，点开详情就是完整的 */
 .cv-photo-img {
   display: block;
   width: 100%;
-  aspect-ratio: 1;
+  height: 100%;
   object-fit: cover;
 }
 
-/* ===== 写照片弹窗 ===== */
+/* ===== 写拍照弹窗 ===== */
 /* 居中卡片，骨架与写链接那张同一套。取景框 → 照片内容 → 生成图片 → 取消 / 发送。
  * 「生成图片」摆在输入槽底下、整宽、走描边不走灰底：它是拿上面那段字去换一张图，
  * 不是又一个能打字的地方 —— 与写位置那张的「获取定位」同一个处理 */
 /* 取景框比卡窄、居中摆：整宽会把卡撑得只剩这一张图。
  * 比例与气泡里那张同值 —— 这里裁一刀、发出去又是整张的话，看到的就不是将要发出的东西 */
-.cv-photo-shot {
+.cv-shot-frame {
   flex: none;
   align-self: center;
   width: 168px;
@@ -2041,11 +2045,113 @@
   background: var(--c-surface);  /* 图没加载出来时这块不是一个空洞 */
 }
 
-.cv-photo-shot-img {
+.cv-shot-frame-img {
   display: block;
   width: 100%;
   aspect-ratio: 1;
   object-fit: cover;
+}
+
+.cv-shot-text-field {
+  display: flex;
+  margin-top: 12px;
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: var(--c-surface);
+}
+
+.cv-shot-text-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  resize: none;
+  font-family: inherit;
+  /* 小于 16px 靠 index.html 那条锁缩放的 viewport 兜住，别把它删了 */
+  font-size: 14px;
+  line-height: 24px;
+  color: var(--c-text);
+  -webkit-appearance: none;
+  appearance: none;
+}
+.cv-shot-text-input::placeholder { color: var(--c-hint); }
+
+/* 与「获取定位」同值 */
+.cv-shot-make {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--c-border-m);
+  border-radius: 18px;
+  font-size: var(--font-size-body);
+  line-height: 1.3;
+  color: var(--c-sub);
+  transition:
+    background var(--dur) var(--ease),
+    color var(--dur) var(--ease);
+}
+.cv-shot-make:active {
+  background: var(--press-bg);
+  color: var(--c-text);
+}
+.cv-shot-make re-icon {
+  flex: none;
+  display: block;
+}
+
+/* 照片内容空着：发送键压暗，点了也不发（拦在 cvShotSend() 里），与 .cv-link-send 同一个处理 */
+.cv-shot-send.is-idle,
+.cv-shot-send.is-idle:active {
+  background: var(--c-surface);
+  color: var(--c-hint);
+}
+
+/* ===== 写照片弹窗 ===== */
+/* 居中卡片，骨架与写链接那张同一套。取景框 → 描述 → 取消 / 发送 */
+/* 取景框整个是一颗按钮：空着时摆图标与一句提示，选完就地换成预览，再点是重选。
+ * 整宽摆 —— 这里要让人看清将要发出的是哪一张，缩成一小块反而看不出 */
+.cv-photo-shot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 132px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--c-surface);
+  transition: background var(--dur) var(--ease);
+}
+.cv-photo-shot:active { background: var(--press-bg); }
+
+/* 选完之后高度交给图，不再撑着那 132px */
+.cv-photo-shot.is-set { min-height: 0; }
+
+.cv-photo-shot-tip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 24px 0;
+  font-size: var(--font-size-body);
+  line-height: 1.3;
+  color: var(--c-hint);
+}
+.cv-photo-shot.is-set .cv-photo-shot-tip { display: none; }
+
+/* contain 不 cover：这里是预览，看到的必须就是将要发出的那一张，不能先替它裁一刀。
+ * 竖图会顶到 240 的上限，两侧留出的底色是取景框自己的灰 */
+.cv-photo-shot-img {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  object-fit: contain;
 }
 
 .cv-photo-text-field {
@@ -2073,34 +2179,8 @@
 }
 .cv-photo-text-input::placeholder { color: var(--c-hint); }
 
-/* 与「获取定位」同值 */
-.cv-photo-make {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  width: 100%;
-  margin-top: 12px;
-  padding: 10px 14px;
-  border: 1px solid var(--c-border-m);
-  border-radius: 18px;
-  font-size: var(--font-size-body);
-  line-height: 1.3;
-  color: var(--c-sub);
-  transition:
-    background var(--dur) var(--ease),
-    color var(--dur) var(--ease);
-}
-.cv-photo-make:active {
-  background: var(--press-bg);
-  color: var(--c-text);
-}
-.cv-photo-make re-icon {
-  flex: none;
-  display: block;
-}
-
-/* 照片内容空着：发送键压暗，点了也不发（拦在 cvPhotoSend() 里），与 .cv-link-send 同一个处理 */
+/* 还没选图：发送键压暗，点了也不发（拦在 cvPhotoSend() 里），与 .cv-link-send 同一个处理。
+ * 描述是选填的，不参与这道判定 */
 .cv-photo-send.is-idle,
 .cv-photo-send.is-idle:active {
   background: var(--c-surface);
@@ -2119,22 +2199,27 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 比例由 JS 按图的真实宽高写在 style 上，这里的 1 只是兜底。
+ * 高度封在 44vh 以内：一张竖图按原比例摆能把整张卡顶穿，时间与描述就都挤没了 */
 .cv-pt-shot {
   flex: none;
+  aspect-ratio: 1;
+  max-height: 44vh;
   margin-top: 14px;
   overflow: hidden;
   border-radius: 20px;
-  background: var(--c-surface-2); /* 图没加载出来时这块不是一个空洞 */
+  background: var(--c-surface-2); /* 图填进来之前这块不是一个空洞 */
 }
 
+/* contain 不 cover：点开详情就是为了看完整的一张，这里再裁一刀就白点了 */
 .cv-pt-img {
   display: block;
   width: 100%;
-  aspect-ratio: 1;
-  object-fit: cover;
+  height: 100%;
+  object-fit: contain;
 }
 
-/* 内容套一条灰底槽、左对齐：它是「这张照片拍到了什么」，不是弹窗自己的一句说明 ——
+/* 描述套一条灰底槽、左对齐：它是「这张照片拍到了什么」，不是弹窗自己的一句说明 ——
  * 与链接详情里那块正文是同一个分法。长了只让这一块滚，卡片其余各块钉在原处 */
 .cv-pt-text {
   flex: 1;
@@ -2266,8 +2351,9 @@
   .cv-lp-item { transition: none; }
   .cv-bubble.cv-link { transition: none; }
   .cv-bubble.cv-link:active { transform: none; }
-  /* 照片气泡与「生成图片」的按压反馈同样直接落位 */
-  .cv-photo-make { transition: none; }
+  /* 照片气泡、取景框与「生成图片」的按压反馈同样直接落位 */
+  .cv-shot-make { transition: none; }
+  .cv-photo-shot { transition: none; }
   .cv-bubble.cv-photo { transition: none; }
   .cv-bubble.cv-photo:active { transform: none; }
   /* 撤回那颗药丸的按压反馈同样直接落位 */

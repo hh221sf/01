@@ -57,7 +57,7 @@
        必须排在这两个之后 -->
   <link rel="stylesheet" href="css/chat/chat-main.css?v=1.7.0">
   <!-- chat-room.css 是聊天主页面的下一级，只写自己的差异，必须排在 chat-main.css 之后 -->
-  <link rel="stylesheet" href="css/chat/chat-room.css?v=2.6.1">
+  <link rel="stylesheet" href="css/chat/chat-room.css?v=2.7.0">
   <!-- chat-wallet.css 同样是下一级：复用 chat-main.css 的页壳与「我的」列表行，
        必须排在它之后 -->
   <link rel="stylesheet" href="css/chat/chat-wallet.css?v=1.2.0">
@@ -122,6 +122,8 @@
   <!-- store 必须排在用它的模块前面：它一加载就开始装载 IndexedDB，
        其余模块的读写都要等它的 storeReady() -->
   <script src="js/store.js?v=2.0.0"></script>
+  <!-- asset-store.js 必须排在 store.js 之后：图片本体走 blob 仓库，用的是它的 storeBlob* -->
+  <script src="js/asset-store.js?v=1.0.0"></script>
   <!-- setting-theme.js 尽量靠前：它一就绪就往 <html> 上打主题属性，
        排在后面会让夜间模式在开屏动画结束后才生效，先闪一下日间 -->
   <script src="js/setting-theme.js?v=1.1.0"></script>
@@ -160,7 +162,7 @@
   <script src="js/chat/chat-main.js?v=1.10.0"></script>
   <!-- chat-room.js 必须排在 chat-main.js 之后：会话页要用那边的
        ctFindContact() / ctFace() / ctMyAvatar() / ctRenderChats() 读同一份好友数据 -->
-  <script src="js/chat/chat-room.js?v=2.7.0"></script>
+  <script src="js/chat/chat-room.js?v=2.8.0"></script>
   <!-- chat-wallet.js 由「我的」页点开，解析期不依赖 chat-main.js，排在它之后只为顺序整齐 -->
   <script src="js/chat/chat-wallet.js?v=1.2.0"></script>
   <!-- chat-fav.js 必须排在 chat-room.js 之后：收藏页要用那边的

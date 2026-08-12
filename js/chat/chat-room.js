@@ -87,12 +87,23 @@ var CV_LINK_URL_MAX = 200
 var CV_LINK_TEXT_MAX = 500
 var CV_LINK_REAL = '真实链接还没接入'       // 选择弹窗里「真实链接」那一项点了只说这一句
 
-// 照片。照片内容是手打的字，存在 text 里；图本身是同一张占位图，见 PROMPT/21_聊天会话页.md §16。
-// 占位图的路径不写进消息 —— 存了的话换图要迁移全部历史消息
+// 照片与拍照是两个入口、同一种消息（kind 都是 photo），差别只在有没有真图，见 §16：
+//
+// - **照片**：用户自己传一张本地图片。本体走图片资产层（assetId 存在 src 里，
+//   见 PROMPT/27_图片资产.md），消息里另存 w/h 让气泡先按比例占住位；
+//   描述是**选填**的，与位置的详细地址同一档，存在 text 里。
+// - **拍照**：模拟件，本站拍不到照。内容是手打的字（**必填**，同样存在 text 里），
+//   图用全站同一张占位图顶上，消息里没有 src。占位图的路径不写进消息 ——
+//   存了的话换图要迁移全部历史消息
 var CV_PHOTO_SRC = 'icon/ava/01chat.png'
 var CV_PHOTO_SUM = '[照片]'
 var CV_PHOTO_EYEBROW = 'PHOTO'
 var CV_PHOTO_TEXT_MAX = 500
+var CV_PHOTO_FAIL = '照片保存失败，浏览器存不下了'
+// 气泡里那张图的比例上下限：太长太扁的图会把一行撑成一整屏，超出的裁着显示，
+// 想看完整的点开详情。竖 3:4 ～ 横 4:3，与常见手机照片同档
+var CV_PHOTO_AR_MIN = 0.75
+var CV_PHOTO_AR_MAX = 1.3333
 
 // 撤回。撤回**不删内容**：原文连同 kind 与各自那几个字段照旧留在存储里，
 // 只多挂一个 rc 标记与撤回时刻，列表上折成一行提示，点提示再把原文摊开看。
@@ -126,15 +137,17 @@ var CV_PAY_VIEW = {
 }
 
 // 底栏加号弹出的面板，一行四个、按数组顺序排。
-// 带 act 的「语音」「转账」「照片」「位置」「链接」是真的，其余仍是壳、点了只弹一句提示，
-// 之后接真功能时给各项补上 act 即可，排布不用动
+// 带 act 的「语音」「转账」「拍照」「照片」「位置」「链接」是真的，其余仍是壳、点了只弹一句提示，
+// 之后接真功能时给各项补上 act 即可，排布不用动。
+// 「拍照」与「照片」是两件事，见 §16：前者是模拟件（占位图 + 手打的内容），
+// 后者是真的传一张本地图片进来
 var CV_MORE = [
   { name: '重回',     icon: 'refresh' },
   { name: '语音',     icon: 'mic', act: 'voice-open' },
   { name: '转账',     icon: 'transfer-h', act: 'pay-new' },
   { name: '表情',     icon: 'file-smile' },
-  { name: '照片',     icon: 'camera', act: 'photo-new' },
-  { name: '相册',     icon: 'gallery3' },
+  { name: '拍照',     icon: 'camera', act: 'shot-new' },
+  { name: '照片',     icon: 'gallery3', act: 'photo-new' },
   { name: '语音通话', icon: 'phone' },
   { name: '视频通话', icon: 'video' },
   { name: '位置',     icon: 'map-point', act: 'loc-new' },
@@ -244,10 +257,20 @@ var _cvLinkUrlEl = null
 var _cvLinkTextEl = null
 var _cvLinkSendEl = null
 var _cvLinkViewEl = null
+var _cvShotModalEl = null        // 写拍照弹窗
+var _cvShotTextEl = null
+var _cvShotSendEl = null
 var _cvPhotoModalEl = null       // 写照片弹窗
+var _cvPhotoShotEl = null
+var _cvPhotoShotImgEl = null
+var _cvPhotoFileEl = null
 var _cvPhotoTextEl = null
 var _cvPhotoSendEl = null
+var _cvPhotoPick = null          // 选好还没发出去的那张：{ data, w, h }，关弹窗清空
+var _cvPhotoBusy = false         // 正在落图，发送键这期间点不动
 var _cvPhotoViewEl = null        // 照片详情弹窗
+var _cvPtImgEl = null
+var _cvPtShotEl = null
 var _cvPtTextEl = null
 var _cvPtTimeEl = null
 var _cvRcViewEl = null           // 撤回详情弹窗
@@ -293,6 +316,12 @@ function cvPaySt(src) {
   return src.got === true ? 'got' : 'wait'
 }
 
+// 存下来的图片像素尺寸。认不出一律 0，调用方拿它当「这张图不知道多大」
+function cvPhotoSide(v) {
+  if (typeof v !== 'number' || !isFinite(v) || v <= 0) return 0
+  return Math.round(v)
+}
+
 // 存下来的引用快照。id 与预览缺哪一件都拼不出那一块，整份丢掉当没引用过 ——
 // 丢的只是一块引用，这条消息本身照常显示
 function cvNormalizeQuote(raw) {
@@ -308,10 +337,14 @@ function cvNormalizeMsg(raw) {
   var src = raw && typeof raw === 'object' ? raw : {}
   var text = typeof src.text === 'string' ? src.text : ''
   var kind = cvKind(src.kind)
-  // 转账认金额、其余认文字：各自缺了那一件，这条消息在页面上就没有意义
-  // （转账的 text 是选填的留言，空着照样是一张完整的卡）
+  // 转账认金额、照片认图、其余认文字：各自缺了那一件，这条消息在页面上就没有意义
+  // （转账的 text 是选填的留言、照片的 text 是选填的描述，空着照样是一条完整的消息）
   var amt = kind === 'transfer' ? cvPayCents(src.amt) : 0
-  if (kind === 'transfer' ? !amt : !text) return null
+  // 老的「文字照片」没有图、只有描述，那批也算数 —— 不能因为改了实现就把用户的历史消息判废
+  var pic = kind === 'photo' && typeof src.src === 'string' ? src.src : ''
+  if (kind === 'transfer' && !amt) return null
+  if (kind === 'photo' && !pic && !text) return null
+  if (kind !== 'transfer' && kind !== 'photo' && !text) return null
 
   // 链接还要多认一件地址：站名与地址缺了哪一个，这张卡都画不出来
   var url = kind === 'link' && typeof src.url === 'string' ? src.url.trim() : ''
@@ -335,6 +368,12 @@ function cvNormalizeMsg(raw) {
   if (kind === 'link') {
     m.url = url
     m.desc = typeof src.desc === 'string' ? src.desc : ''
+  }
+  // 图不在这里，src 只是它在资产仓库里的编号。w/h 认不出就当 0，气泡退回 1:1 占位
+  if (kind === 'photo') {
+    m.src = pic
+    m.w = cvPhotoSide(src.w)
+    m.h = cvPhotoSide(src.h)
   }
   // 撤回同样是五种消息都可能有的，所以这一件也不跟着 kind 走。
   // 认不出撤回时刻就退回发送时刻 —— 缺它只影响详情里那一行小字，不该把整条消息丢掉
@@ -406,13 +445,28 @@ function cvSummary(m) {
 function cvDropMessages(id) {
   var all = cvAll()
   if (!Object.prototype.hasOwnProperty.call(all, id)) return
+  var gone = all[id]
   delete all[id]
-  cvSave()
+  if (cvSave()) cvDropAssets(gone)
 }
 
 function cvClearAll() {
+  var all = cvAll()
+  for (var id in all) {
+    if (Object.prototype.hasOwnProperty.call(all, id)) cvDropAssets(all[id])
+  }
   _cvAll = {}
   storeRemove(CV_MSG_KEY)
+}
+
+// 消息没了，它那张图跟着删。图在 blob 仓库里，不在消息这份 kv 数据里 ——
+// 不主动删的话它既不会被读到、也不会被清掉，只是一直占着配额。
+// **一定要等消息那边落盘成功再调**：先删图后落盘失败的话，剩下的是一条指向空处的照片
+function cvDropAssets(list) {
+  if (!list) return
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].kind === 'photo' && list[i].src) assetDel(list[i].src)
+  }
 }
 
 // 落盘失败保持内存干净并弹提示，绝不假装发送成功。
@@ -441,6 +495,12 @@ function cvPush(id, me, text, kind, ex) {
     row.url = more.url
     row.desc = more.desc || ''
   }
+  // 图已经先落进资产仓库了，这里存的是它的编号与尺寸
+  if (row.kind === 'photo') {
+    row.src = more.src || ''
+    row.w = more.w || 0
+    row.h = more.h || 0
+  }
   // 引用在这一处统一挂上：底栏挂着引用条时发出去的**任何一种**消息都是回复，
   // 五个发送口不必各自记得带上它
   if (_cvQuote) row.q = _cvQuote
@@ -464,15 +524,20 @@ function cvRemove(ids) {
 
   var before = all[_cvId]
   var kept = []
+  var dropped = []
   for (var i = 0; i < before.length; i++) {
     if (ids[before[i].id] !== true) kept.push(before[i])
+    else dropped.push(before[i])
   }
 
-  var gone = before.length - kept.length
+  var gone = dropped.length
   if (!gone) return 0
 
   all[_cvId] = kept
-  if (cvSave()) return gone
+  if (cvSave()) {
+    cvDropAssets(dropped)
+    return gone
+  }
 
   all[_cvId] = before
   return -1
@@ -639,6 +704,7 @@ function buildChatRoomPage() {
     cvLinkPickHtml() +
     cvLinkModalHtml() +
     cvLinkDetailHtml() +
+    cvShotModalHtml() +
     cvPhotoModalHtml() +
     cvPhotoViewHtml() +
     cvRcViewHtml()
@@ -700,10 +766,18 @@ function buildChatRoomPage() {
   _cvLkUrlEl = el.querySelector('.cv-lk-url')
   _cvLkTextEl = el.querySelector('.cv-lk-text')
   _cvLkTimeEl = el.querySelector('.cv-lk-time')
+  _cvShotModalEl = el.querySelector('.cv-shot-modal')
+  _cvShotTextEl = el.querySelector('.cv-shot-text-input')
+  _cvShotSendEl = el.querySelector('.cv-shot-send')
   _cvPhotoModalEl = el.querySelector('.cv-photo-modal')
+  _cvPhotoShotEl = el.querySelector('.cv-photo-shot')
+  _cvPhotoShotImgEl = el.querySelector('.cv-photo-shot-img')
+  _cvPhotoFileEl = el.querySelector('.cv-photo-file')
   _cvPhotoTextEl = el.querySelector('.cv-photo-text-input')
   _cvPhotoSendEl = el.querySelector('.cv-photo-send')
   _cvPhotoViewEl = el.querySelector('.cv-photo-view')
+  _cvPtImgEl = el.querySelector('.cv-pt-img')
+  _cvPtShotEl = el.querySelector('.cv-pt-shot')
   _cvPtTextEl = el.querySelector('.cv-pt-text')
   _cvPtTimeEl = el.querySelector('.cv-pt-time')
   _cvRcViewEl = el.querySelector('.cv-rc-view')
@@ -1028,26 +1102,58 @@ function cvLinkDetailHtml() {
          '</div>'
 }
 
-// 加号面板里「照片」弹出的写照片弹窗：居中卡片，骨架与写链接那张同一套。
+// 加号面板里「拍照」弹出的写拍照弹窗：居中卡片，骨架与写链接那张同一套。
+// 本站拍不到照，这一张整个是模拟件：图是占位图、内容是手打的字。
 // 「生成图片」本期是壳（data-act="todo"）：还没接图像生成，
 // 接的时候把这颗的 act 换掉即可，弹窗里其余部分与数据结构都不用动
-function cvPhotoModalHtml() {
-  return '<div class="api-modal cv-photo-modal" hidden>' +
-           '<div class="api-modal-scrim" data-act="photo-close"></div>' +
+function cvShotModalHtml() {
+  return '<div class="api-modal cv-shot-modal" hidden>' +
+           '<div class="api-modal-scrim" data-act="shot-close"></div>' +
            '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="拍照">' +
-             cvModalHeadHtml(CV_PHOTO_EYEBROW, '拍照', 'photo-close') +
-             '<div class="cv-photo-shot">' +
-               '<img class="cv-photo-shot-img" src="' + CV_PHOTO_SRC + '" alt="">' +
+             cvModalHeadHtml(CV_PHOTO_EYEBROW, '拍照', 'shot-close') +
+             '<div class="cv-shot-frame">' +
+               '<img class="cv-shot-frame-img" src="' + CV_PHOTO_SRC + '" alt="">' +
              '</div>' +
-             '<div class="cv-photo-text-field">' +
-               '<textarea class="cv-photo-text-input" rows="3" maxlength="' + CV_PHOTO_TEXT_MAX + '"' +
+             '<div class="cv-shot-text-field">' +
+               '<textarea class="cv-shot-text-input" rows="3" maxlength="' + CV_PHOTO_TEXT_MAX + '"' +
                         ' aria-label="照片内容" placeholder="用文字描述这张照片"' +
                         ' autocomplete="off" autocorrect="off" spellcheck="false"></textarea>' +
              '</div>' +
-             '<button class="cv-photo-make" type="button" data-act="todo">' +
+             '<button class="cv-shot-make" type="button" data-act="todo">' +
                '<re-icon icon="wand3" size="17"></re-icon>' +
                '<span>生成图片</span>' +
              '</button>' +
+             '<div class="api-modal-foot">' +
+               '<div class="api-modal-acts">' +
+                 '<button class="api-modal-btn" type="button" data-act="shot-close">取消</button>' +
+                 '<button class="api-modal-btn is-solid cv-shot-send is-idle" type="button" data-act="shot-send">发送</button>' +
+               '</div>' +
+             '</div>' +
+           '</div>' +
+         '</div>'
+}
+
+// 加号面板里「照片」弹出的写照片弹窗：居中卡片，骨架与写链接那张同一套。
+// 取景框整个是一颗按钮：空着时是「点击选择照片」，选完就地变预览，再点是重选。
+// 文件框藏在弹窗里，与头像弹窗同一个做法 —— 调用方不必自己准备一个 input
+function cvPhotoModalHtml() {
+  return '<div class="api-modal cv-photo-modal" hidden>' +
+           '<div class="api-modal-scrim" data-act="photo-close"></div>' +
+           '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="照片">' +
+             cvModalHeadHtml(CV_PHOTO_EYEBROW, '照片', 'photo-close') +
+             '<button class="cv-photo-shot" type="button" data-act="photo-pick">' +
+               '<span class="cv-photo-shot-tip">' +
+                 '<re-icon icon="gallery3" size="22"></re-icon>' +
+                 '<span>点击选择照片</span>' +
+               '</span>' +
+               '<img class="cv-photo-shot-img" alt="" hidden>' +
+             '</button>' +
+             '<input class="cv-photo-file" type="file" accept="image/*" hidden>' +
+             '<div class="cv-photo-text-field">' +
+               '<textarea class="cv-photo-text-input" rows="3" maxlength="' + CV_PHOTO_TEXT_MAX + '"' +
+                        ' aria-label="照片描述" placeholder="添加描述（选填）"' +
+                        ' autocomplete="off" autocorrect="off" spellcheck="false"></textarea>' +
+             '</div>' +
              '<div class="api-modal-foot">' +
                '<div class="api-modal-acts">' +
                  '<button class="api-modal-btn" type="button" data-act="photo-close">取消</button>' +
@@ -1058,7 +1164,8 @@ function cvPhotoModalHtml() {
          '</div>'
 }
 
-// 点照片气泡弹出的详情弹窗：标题条 → 时间 → 大图 → 照片内容。
+// 点照片气泡弹出的详情弹窗：标题条 → 时间 → 大图 → 描述。
+// 这里的图**不裁**（气泡里那张才裁），点开就是为了看完整的一张。
 // 没有可按出结果的动作，底部不留按钮 —— 收起来走右上那颗叉或遮罩
 function cvPhotoViewHtml() {
   return '<div class="api-modal cv-photo-view" hidden>' +
@@ -1067,7 +1174,7 @@ function cvPhotoViewHtml() {
              cvModalHeadHtml(CV_PHOTO_EYEBROW, '照片详情', 'pt-close') +
              '<div class="cv-pt-time"></div>' +
              '<div class="cv-pt-shot">' +
-               '<img class="cv-pt-img" src="' + CV_PHOTO_SRC + '" alt="">' +
+               '<img class="cv-pt-img" alt="">' +
              '</div>' +
              '<div class="cv-pt-text scroll-area"></div>' +
            '</div>' +
@@ -1135,7 +1242,11 @@ function cvBindEvents(el) {
       if (name === 'link-send') { cvLinkSend(); return }
       if (name === 'link-open') { cvLinkTap(act); return }
       if (name === 'lv2-close') { cvCloseLinkView(); return }
+      if (name === 'shot-new') { cvOpenShot(); return }
+      if (name === 'shot-close') { cvCloseShot(); return }
+      if (name === 'shot-send') { cvShotSend(); return }
       if (name === 'photo-new') { cvOpenPhoto(); return }
+      if (name === 'photo-pick') { _cvPhotoFileEl.click(); return }
       if (name === 'photo-close') { cvClosePhoto(); return }
       if (name === 'photo-send') { cvPhotoSend(); return }
       if (name === 'photo-open') { cvPhotoTap(act); return }
@@ -1171,8 +1282,11 @@ function cvBindEvents(el) {
   _cvLinkNameEl.addEventListener('input', cvLinkPaint)
   _cvLinkUrlEl.addEventListener('input', cvLinkPaint)
 
-  // 照片内容是这条消息唯一的一件，空着就发不出去
-  _cvPhotoTextEl.addEventListener('input', cvPhotoPaint)
+  // 拍照没有真图，内容是这条消息唯一的一件，空着就发不出去
+  _cvShotTextEl.addEventListener('input', cvShotPaint)
+
+  // 照片只认图：描述是选填的，空着照样能发，所以这里不挂 input 监听
+  _cvPhotoFileEl.addEventListener('change', cvPhotoFile)
 
   // 非法字符当场剔掉。回写 value 会把光标顶到末尾，但只在真敲进非法字符时才发生，
   // 那一下光标本来就在末尾
@@ -1314,6 +1428,7 @@ function cvRenderList(face) {
   }
 
   _cvListEl.innerHTML = html
+  cvPhotoFill(_cvListEl)           // 照片的图不在 HTML 里，画完再异步填
   if (_cvPicking) cvPaintPick()    // 行元素是新的，勾选状态得重新贴回去
 }
 
@@ -1336,7 +1451,7 @@ function cvRowHtml(m, first, last, avatar) {
   else if (m.kind === 'transfer') bubble = cvPayHtml(m)
   else if (m.kind === 'location') bubble = cvLocHtml(m)
   else if (m.kind === 'link') bubble = cvLinkHtml(m)
-  else if (m.kind === 'photo') bubble = cvPhotoHtml()
+  else if (m.kind === 'photo') bubble = cvPhotoHtml(m)
   else bubble = '<span class="cv-bubble">' + escapeHtml(m.text) + '</span>'
 
   // 引用块摆在气泡**上面**、与它是兄弟不是父子：被引的那句不是这条消息的内容，
@@ -1849,12 +1964,36 @@ function cvCloseLinkView() {
 }
 
 // ===== 照片 =====
-// 气泡里只有那张占位图，照片内容不摊在列表上 —— 摊出来这条就成了一段文字，不再像照片。
-// alt 留空：图与内容无关，读出「一张占位图」只会更绕，内容在详情弹窗里给全
-function cvPhotoHtml() {
-  return '<span class="cv-bubble cv-photo" data-act="photo-open">' +
-           '<img class="cv-photo-img" src="' + CV_PHOTO_SRC + '" alt="">' +
-         '</span>'
+// 气泡里只有那张图，描述不摊在列表上 —— 摊出来这条就成了一段文字，不再像照片。
+// 图不在消息里，这里只把编号写进 data-asset，等 cvPhotoFill() 挨个填 ——
+// 取图要读 IndexedDB，是异步的，拼 HTML 这一步等不了它。
+// 比例先按 w/h 占住，图慢一拍进来时列表不会跳一下。
+// alt 留空：这张图说了什么，描述那一栏已经给全，读出「一张照片」只会更绕
+function cvPhotoHtml(m) {
+  var img = m.src
+    ? '<img class="cv-photo-img" data-asset="' + escapeHtml(m.src) + '" alt="">'
+    : '<img class="cv-photo-img" src="' + CV_PHOTO_SRC + '" alt="">'
+  return '<span class="cv-bubble cv-photo" style="aspect-ratio:' + cvPhotoRatio(m) + '"' +
+              ' data-act="photo-open">' + img + '</span>'
+}
+
+// 气泡按真实比例摆，太长太扁的裁到上下限 —— 一张长截图能把整屏占满，
+// 那时看到的不是「一条消息」而是「一堵墙」。裁只发生在这里，存下来的图始终是完整的一张
+function cvPhotoRatio(m) {
+  if (!m.w || !m.h) return '1'               // 老消息没有尺寸，退回占位图那张的 1:1
+  var r = m.w / m.h
+  if (r < CV_PHOTO_AR_MIN) r = CV_PHOTO_AR_MIN
+  if (r > CV_PHOTO_AR_MAX) r = CV_PHOTO_AR_MAX
+  return String(Math.round(r * 1000) / 1000)
+}
+
+// 列表画完再挨个把图填回去。图没了（存储被清过、写到一半失败）就顶上占位图，
+// 不能让那一格空在那里 —— 空着看不出这原本是条照片
+function cvPhotoFill(root) {
+  var imgs = root.querySelectorAll('.cv-photo-img[data-asset]')
+  for (var i = 0; i < imgs.length; i++) {
+    assetPaint(imgs[i], imgs[i].getAttribute('data-asset'), CV_PHOTO_SRC)
+  }
 }
 
 function cvPhotoTap(card) {
@@ -1869,27 +2008,29 @@ function cvPhotoTap(card) {
   cvOpenPhotoView(m)
 }
 
-// ===== 写照片弹窗 =====
-function cvOpenPhoto() {
+// ===== 写拍照弹窗 =====
+// 这一整条是模拟件：没有真图，发出去的消息只有内容，气泡与详情里都用占位图顶上。
+// 与「照片」共用 kind: photo —— 差别只在有没有 src，不为它另开一种消息
+function cvOpenShot() {
   cvCloseMore()                              // 它是加号面板的下级，这一项真的做了事，面板该收起
   _cvInputEl.blur()                          // 底栏那个输入框的软键盘不能压着弹窗
 
-  _cvPhotoTextEl.value = ''
-  cvPhotoPaint()
-  ctShowModal(_cvPhotoModalEl)
+  _cvShotTextEl.value = ''
+  cvShotPaint()
+  ctShowModal(_cvShotModalEl)
 }
 
-function cvClosePhoto() {
-  ctHideModal(_cvPhotoModalEl)
+function cvCloseShot() {
+  ctHideModal(_cvShotModalEl)
 }
 
-function cvPhotoPaint() {
-  if (_cvPhotoTextEl.value.trim()) _cvPhotoSendEl.classList.remove('is-idle')
-  else _cvPhotoSendEl.classList.add('is-idle')
+function cvShotPaint() {
+  if (_cvShotTextEl.value.trim()) _cvShotSendEl.classList.remove('is-idle')
+  else _cvShotSendEl.classList.add('is-idle')
 }
 
-function cvPhotoSend() {
-  var text = _cvPhotoTextEl.value.trim()
+function cvShotSend() {
+  var text = _cvShotTextEl.value.trim()
   if (!text) return                          // 空着时发送键是压暗的，点了不发
 
   var c = ctFindContact(_cvId)
@@ -1900,17 +2041,116 @@ function cvPhotoSend() {
     return
   }
 
-  cvClosePhoto()
+  cvCloseShot()
   cvRenderList(ctFace(c))
   cvScrollBottom()
 }
 
+// ===== 写照片弹窗 =====
+function cvOpenPhoto() {
+  cvCloseMore()                              // 它是加号面板的下级，这一项真的做了事，面板该收起
+  _cvInputEl.blur()                          // 底栏那个输入框的软键盘不能压着弹窗
+
+  cvPhotoDrop()
+  _cvPhotoTextEl.value = ''
+  ctShowModal(_cvPhotoModalEl)
+}
+
+function cvClosePhoto() {
+  ctHideModal(_cvPhotoModalEl)
+  cvPhotoDrop()                              // 选了没发的那张不留到下一次，那是上一次的事
+}
+
+// 回到「还没选图」那一态。预览用的 Data URL 一起放掉，它按住的是几百 KB
+function cvPhotoDrop() {
+  _cvPhotoPick = null
+  _cvPhotoBusy = false
+  _cvPhotoShotImgEl.hidden = true
+  _cvPhotoShotImgEl.removeAttribute('src')
+  _cvPhotoShotEl.classList.remove('is-set')
+  cvPhotoPaint()
+}
+
+// 选图。压缩与读取都在 assetRead() 里，这里只管把结果摆进取景框 ——
+// 重选一次就整个换掉，上一张不必留
+function cvPhotoFile() {
+  var file = _cvPhotoFileEl.files && _cvPhotoFileEl.files[0]
+  _cvPhotoFileEl.value = ''                  // 清空只是为了下次还能选同一张，File 引用已经拿到了
+  if (!file) return                          // 取消系统选择时 change 不触发，这里只兜异常
+
+  assetRead(file, function(rec) {
+    if (_cvPhotoModalEl.hidden) return       // 读图期间弹窗被关掉了，这一张作废
+    _cvPhotoPick = rec
+    _cvPhotoShotImgEl.src = rec.data
+    _cvPhotoShotImgEl.hidden = false
+    _cvPhotoShotEl.classList.add('is-set')
+    cvPhotoPaint()
+  }, function(msg) {
+    showToast(msg)
+  })
+}
+
+// 只认图：没选图时发送键压暗，描述空着照样能发
+function cvPhotoPaint() {
+  if (_cvPhotoPick && !_cvPhotoBusy) _cvPhotoSendEl.classList.remove('is-idle')
+  else _cvPhotoSendEl.classList.add('is-idle')
+}
+
+// 先把图落进资产仓库拿到编号，再写消息 —— 反过来的话图没存住，
+// 列表上就留下一条指向空处的照片。落图是异步的，这期间发送键锁住不许再点
+function cvPhotoSend() {
+  if (!_cvPhotoPick || _cvPhotoBusy) return  // 没选图时发送键是压暗的，点了不发
+
+  var c = ctFindContact(_cvId)
+  if (!c) return                             // 好友在别处被删了，这条不该再落进去
+
+  var cid = _cvId
+  var pick = _cvPhotoPick
+  var text = _cvPhotoTextEl.value.trim()
+  _cvPhotoBusy = true
+  cvPhotoPaint()
+
+  assetPut(pick, function(id) {
+    _cvPhotoBusy = false
+    if (!cvPush(cid, true, text, 'photo', { src: id, w: pick.w, h: pick.h })) {
+      assetDel(id)                           // 消息没落进去，这张图就是没人认领的孤儿
+      cvPhotoPaint()
+      showToast(CV_PUSH_FAIL)
+      return
+    }
+
+    cvClosePhoto()
+    // 落图这一小会儿人可能已经退出去了：消息照发，但只有还在这个会话里才重画
+    if (cid !== _cvId) return
+    cvRenderList(ctFace(c))
+    cvScrollBottom()
+  }, function() {
+    _cvPhotoBusy = false
+    cvPhotoPaint()
+    showToast(CV_PHOTO_FAIL)
+  })
+}
+
 // ===== 照片详情弹窗 =====
 function cvOpenPhotoView(m) {
-  // 内容是用户打进来的字，用 textContent 不用 innerHTML
+  // 描述是用户打进来的字，用 textContent 不用 innerHTML。
+  // 空着就不占位，留一块空槽比没有更难看 —— 与链接详情里那块正文同一个处理
   _cvPtTextEl.textContent = m.text
+  _cvPtTextEl.hidden = !m.text
   _cvPtTextEl.scrollTop = 0                  // 上一条看到一半的位置不能留给下一条
   _cvPtTimeEl.textContent = cvDayText(m.at) + ' ' + cvClock(m.at)
+
+  // 这张不裁，按原比例摆。上一条的图与比例都要先清掉 ——
+  // 留着的话新图填进来之前会先闪一下上一张
+  _cvPtImgEl.removeAttribute('src')
+  _cvPtShotEl.style.aspectRatio = m.w && m.h ? String(Math.round(m.w / m.h * 1000) / 1000) : '1'
+  if (m.src) {
+    _cvPtImgEl.setAttribute('data-asset', m.src)
+    assetPaint(_cvPtImgEl, m.src, CV_PHOTO_SRC)
+  } else {
+    _cvPtImgEl.removeAttribute('data-asset')
+    _cvPtImgEl.src = CV_PHOTO_SRC            // 老的「文字照片」没有图
+  }
 
   ctShowModal(_cvPhotoViewEl)
 }
@@ -2222,6 +2462,8 @@ function cvCopyText(m) {
   if (m.kind === 'transfer') return CV_PAY_SIGN + cvPayText(m.amt) + (m.text ? ' ' + m.text : '')
   if (m.kind === 'location') return m.text + (m.addr ? ' ' + m.addr : '')
   if (m.kind === 'link') return m.text + ' ' + m.url
+  // 照片能复制的只有描述。没写描述就给占位那句，复制出一个空串等于什么都没做
+  if (m.kind === 'photo') return m.text || CV_PHOTO_SUM
   return m.text
 }
 
@@ -2406,7 +2648,9 @@ function cvRcRows(m) {
   }
   if (m.kind === 'location') return [['地点', m.text], ['详细地址', m.addr]]
   if (m.kind === 'link') return [['网站', m.text], ['地址', m.url], ['内容', m.desc]]
-  if (m.kind === 'photo') return [['照片内容', m.text]]
+  // 撤回详情与收藏都不摆图，摊的是「这条消息说了什么」。
+  // 描述空着时给占位那句顶上 —— 一条也没有的话那张卡就是全空的
+  if (m.kind === 'photo') return m.text ? [['描述', m.text]] : [['', CV_PHOTO_SUM]]
   return [['', m.text]]
 }
 
@@ -2576,6 +2820,7 @@ function openChatRoom(contactId) {
   cvCloseLinkPick()
   cvCloseLink()
   cvCloseLinkView()
+  cvCloseShot()
   cvClosePhoto()
   cvClosePhotoView()
   cvCloseRcView()
@@ -2606,6 +2851,7 @@ function closeChatRoom() {
   cvCloseLinkPick()
   cvCloseLink()
   cvCloseLinkView()
+  cvCloseShot()
   cvClosePhoto()
   cvClosePhotoView()
   cvCloseRcView()
