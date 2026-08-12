@@ -1,0 +1,972 @@
+/* ===== 预设页 ===== */
+/* 设计与理由见 PROMPT/30_预设页.md
+ * 本文件禁止出现 will-change；backdrop-filter 只允许用在加号菜单的模糊层。
+ * 颜色一律取 base.css 已有变量；弹窗骨架（.api-modal / .api-model）、分段卡槽（.api-tabs）、
+ * 单行（.api-row）、输入框（.api-field-box / .api-input）、按钮（.api-btn）全部复用
+ * css/setting-api.css，这里只写差异。整页与世界书页同构，看得懂那份就看得懂这份。 */
+.ps-page,
+.ps-detail {
+  /* 这一组是 setting-api.css 里 .api-modal / .api-model / .api-btn / .api-row 读的变量，
+   * 值必须与 .api-page 保持一致，否则复用过来的弹窗会塌成没圆角、没底色的一坨 */
+  --card-radius: 20px;
+  --card-radius-in: 5px;
+  --card-gap: 2px;
+  --card-bg: var(--c-surface-2);
+  --press-bg: var(--c-surface-3);
+  --field-h: 48px;
+  --btn-h: 46px;
+
+  position: absolute;            /* #app 是 position: relative，见 base.css */
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--c-surface);  /* 必须不透明，完整盖住后面的页面 */
+
+  transform: translateX(100%);
+  visibility: hidden;
+  transition:
+    transform 0.3s var(--ease),
+    visibility 0s linear 0.3s;
+}
+
+.ps-page.show,
+.ps-detail.show {
+  transform: translateX(0);
+  visibility: visible;
+  transition:
+    transform 0.3s var(--ease),
+    visibility 0s;
+}
+
+.ps-page { z-index: 10; }        /* 与设置页 / 世界书页同级，几者不会同时打开 */
+.ps-detail { z-index: 11; }      /* 二级页：盖住列表页，低于 .api-modal 的 12 */
+
+/* hidden 属性来自 UA 样式表，本文件里的 display 声明会盖掉它，补一条更高优先级的 */
+.ps-page [hidden],
+.ps-detail [hidden] { display: none; }
+
+/* ===== 滚动区 ===== */
+.ps-scroll,
+.ps-detail-scroll {
+  flex: 1;                       /* .scroll-area 不带 flex: 1 */
+  min-height: 0;
+  overflow-x: hidden;
+  /* 安全区一律用加法，不能用 max() */
+  padding: calc(12px + var(--sat)) 20px calc(32px + var(--sab));
+}
+
+/* 视觉尺寸沿用设置页的 40px，靶区用伪元素补到 44px */
+.ps-back,
+.ps-round,
+.ps-done {
+  position: relative;
+}
+.ps-back::after,
+.ps-round::after,
+.ps-done::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100%;
+  height: 44px;
+  transform: translate(-50%, -50%);
+}
+.ps-back::after,
+.ps-round::after { width: 44px; }
+
+/* ===== 返回键：与设置页 / 世界书页同参数 ===== */
+.ps-back {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--c-surface-2);
+  color: var(--c-text);          /* reicon 内部用 currentColor */
+  transition: transform 0.15s var(--ease), background var(--dur) var(--ease);
+}
+.ps-back:active {
+  transform: scale(0.88);
+  background: var(--press-bg);
+}
+
+/* ===== 顶栏：返回键 + 左对齐标题 + 右两个圆钮，同一行 ===== */
+.ps-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 标题占满中间的剩余宽度并左对齐 —— 不要改成居中 */
+.ps-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.ps-eyebrow {
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  line-height: 1.2;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--c-hint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ps-title {
+  margin: 6px 0 0;
+  font-size: var(--title-size);
+  font-weight: var(--title-weight);
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  color: var(--c-text);
+}
+
+.ps-head-btns {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 320 宽的机器上英文小标题和圆钮同排会差几个像素，只在这一档收字距 */
+@media (max-width: 360px) {
+  .ps-eyebrow { letter-spacing: 0.12em; }
+}
+
+.ps-round {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--c-surface-2);
+  color: var(--c-text);
+  transition: transform 0.15s var(--ease), background var(--dur) var(--ease);
+}
+.ps-round:active {
+  transform: scale(0.9);
+  background: var(--press-bg);
+}
+
+/* ===== 可折叠搜索行 ===== */
+/* 页面流内的折叠项，不是覆盖层：收起时高度真的是 0，不占位 */
+.ps-search {
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition: max-height var(--dur) var(--ease), opacity var(--dur) var(--ease);
+}
+.ps-search.is-open {
+  max-height: 76px;
+  opacity: 1;
+}
+
+.ps-search-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  margin-top: 16px;
+  padding: 0 18px;
+  border-radius: 24px;
+  background: var(--c-surface-2);
+  color: var(--c-hint);          /* 放大镜图标颜色 */
+}
+
+.ps-search-box input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: none;
+  padding: 0;
+  font-family: inherit;
+  /* 必须 >= 16px，否则 iOS 一聚焦就把整页放大 */
+  font-size: 16px;
+  color: var(--c-text);
+  -webkit-appearance: none;
+  appearance: none;
+}
+.ps-search-box input::placeholder { color: var(--c-hint); }
+.ps-search-box input::-webkit-search-decoration,
+.ps-search-box input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+/* ===== 加号菜单：与世界书页同款 ===== */
+.ps-menu-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: none;              /* 只用来接住「点菜单外」，不做视觉遮罩 */
+}
+
+/* 模糊底层内容防止文字重叠；top 由 JS 定在顶栏底部，顶栏不模糊 */
+.ps-menu-blur {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  pointer-events: none;          /* 点击穿给 scrim */
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  opacity: 0;
+  transition: opacity 0.16s var(--ease);
+}
+.ps-menu-blur.show { opacity: 1; }
+
+.ps-menu {
+  position: absolute;
+  z-index: 5;
+  min-width: 160px;
+  opacity: 0;
+  transform: scale(0.94);
+  transform-origin: top right;
+  transition: opacity 0.16s var(--ease), transform 0.16s var(--ease);
+}
+.ps-menu.show {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* 每行：文字在左、40px 圆形图标钮在右，整体靠右对齐，圆钮正对顶栏加号 */
+.ps-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  width: 100%;
+  padding: 0;                    /* button 行不清掉默认内边距会和 div 行错位 */
+  text-align: right;
+  font-size: var(--row-name-size);
+  font-weight: var(--row-name-weight);
+  color: var(--c-text);
+}
+.ps-menu-item + .ps-menu-item { margin-top: 14px; }
+
+.ps-menu-ico {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--c-surface-2);
+  color: var(--c-accent-dark);
+  transition: transform 0.15s var(--ease), background var(--dur) var(--ease);
+}
+.ps-menu-item:active .ps-menu-ico {
+  transform: scale(0.9);
+  background: var(--press-bg);
+}
+
+/* 还没接线的两项：只显示、不响应 */
+.ps-menu-item.is-idle { color: var(--c-hint); }
+.ps-menu-item.is-idle .ps-menu-ico { color: var(--c-hint); }
+
+/* ===== 区块标题 ===== */
+.ps-sec {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 24px 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--c-text);
+}
+
+/* 列表下面那句解释「圆点是干什么的」，不进卡片 */
+.ps-tip {
+  margin: 10px 4px 0;
+  font-size: var(--row-value-size);
+  line-height: 1.5;
+  color: var(--c-hint);
+}
+
+/* ===== 预设行 ===== */
+.ps-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--card-gap);
+}
+
+.ps-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px;
+  text-align: left;
+  background: var(--card-bg);
+  border-radius: var(--card-radius-in);
+  cursor: pointer;
+  transition: background var(--dur) var(--ease);
+}
+/* 这一组不参与筛选隐藏（筛掉的行直接不渲染），圆角可以交给 :first-child / :last-child */
+.ps-row:first-child {
+  border-top-left-radius: var(--card-radius);
+  border-top-right-radius: var(--card-radius);
+}
+.ps-row:last-child {
+  border-bottom-left-radius: var(--card-radius);
+  border-bottom-right-radius: var(--card-radius);
+}
+.ps-row:active { background: var(--press-bg); }
+
+/* 「这次用哪份」的单选圆点：同一时刻只有一枚是实心的。
+ * 本体 22×22，靶区由 ::before 四周撑到 44px */
+.ps-use {
+  position: relative;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid var(--c-surface-3);
+  background: none;
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.ps-use::before {
+  content: '';
+  position: absolute;
+  left: -11px;
+  right: -11px;
+  top: -11px;
+  bottom: -11px;
+}
+.ps-use::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border-radius: 50%;
+  background: var(--c-bg);
+  transform: scale(0);
+  transition: transform 0.18s var(--ease);
+}
+.ps-use[aria-pressed="true"] {
+  border-color: var(--c-accent-dark);
+  background: var(--c-accent-dark);
+}
+.ps-use[aria-pressed="true"]::after { transform: scale(1); }
+
+.ps-row-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.ps-row-name {
+  font-size: var(--row-name-size);
+  font-weight: var(--row-name-weight);
+  line-height: 1.3;
+  color: var(--c-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ps-row-chevron {
+  flex: none;
+  display: flex;
+  align-items: center;
+  color: var(--c-hint);
+}
+
+/* 没在用的那几份整行压暗，但圆点本身保持清晰 */
+.ps-row:not(.is-on) .ps-row-body { opacity: 0.62; }
+
+/* ===== 元信息行 ===== */
+.ps-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 6px;
+  font-size: var(--row-value-size);
+  line-height: 1.35;
+  color: var(--c-sub);
+}
+.ps-meta re-icon {
+  flex: none;
+  color: var(--c-accent-dark);
+}
+.ps-meta span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 跟在中文后面的英文标签：与全站英文小字同一档，让中文先被读到 */
+.ps-meta-en {
+  margin-left: 6px;
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  letter-spacing: 0.12em;
+  color: var(--c-hint);
+}
+
+/* ===== 空状态与底部动作 ===== */
+.ps-empty {
+  padding: 48px 24px;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--c-hint);
+  white-space: pre-line;
+}
+
+.ps-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 24px;
+}
+.ps-actions .api-btn { gap: 8px; }
+
+/* ===== 编辑页顶栏：返回键 + 左对齐标题 + DONE，同一行 ===== */
+.ps-detail-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+}
+
+.ps-detail-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 预设名可以很长，必须截断，否则会把 DONE 挤出屏幕 */
+.ps-detail-title {
+  margin: 0;
+  font-size: var(--page-title-size);
+  font-weight: var(--page-title-weight);
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  color: var(--c-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ps-detail-eyebrow {
+  margin-top: 5px;
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  line-height: 1.2;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--c-hint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ps-done {
+  min-width: 72px;
+  height: 40px;
+  padding: 0 20px;
+  border-radius: var(--r-pill);
+  background: var(--c-surface-2);
+  font-size: var(--row-name-size);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--c-text);
+  transition: transform 0.15s var(--ease), background var(--dur) var(--ease);
+}
+.ps-done:active {
+  transform: scale(0.96);
+  background: var(--press-bg);
+}
+
+/* ===== 快捷区：左「预览」右名称，与世界书编辑页的分类区同一套做法 ===== */
+.ps-quick {
+  display: flex;
+  align-items: stretch;
+  gap: var(--card-gap);
+  margin-top: 22px;
+}
+
+.ps-quick-left {
+  flex: none;
+  width: 76px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 10px 6px;
+  /* 左侧外角大、贴着输入框的右侧两角小 */
+  border-radius: var(--card-radius) var(--card-radius-in) var(--card-radius-in) var(--card-radius);
+  background: var(--c-surface-2);
+  font-size: var(--row-value-size);
+  color: var(--c-sub);
+}
+.ps-quick-left:active { background: var(--press-bg); }
+.ps-quick-left re-icon { color: var(--c-accent-dark); }
+
+/* 输入框直接就是这个块本身，里面不要再套一层白底 */
+.ps-quick-right {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  border-radius: var(--card-radius-in) var(--card-radius) var(--card-radius) var(--card-radius-in);
+  background: var(--c-surface-2);
+}
+
+.ps-quick-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: none;
+  padding: 0;
+  font-family: inherit;
+  /* 必须 >= 16px，否则 iOS 一聚焦就把整页放大 */
+  font-size: 16px;
+  color: var(--c-text);
+  -webkit-appearance: none;
+  appearance: none;
+}
+.ps-quick-input::placeholder { color: var(--c-hint); }
+
+/* ===== 分页选择器：排在快捷区下方，跟着页面一起滚 ===== */
+.ps-panel-tabs { margin-top: 22px; }
+.ps-panel-tabs .api-tab {
+  font-size: var(--row-value-size);
+  letter-spacing: 0.04em;
+}
+
+/* ===== 分组小标题：与设置页 / API 页同参数 ===== */
+.ps-label {
+  margin: 26px 0 10px;
+  padding-left: 4px;
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  line-height: 1.2;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--c-hint);
+}
+
+/* 贴在标题下的一段说明，不占卡片 */
+.ps-hint {
+  margin: -4px 4px 12px;
+  font-size: var(--row-value-size);
+  line-height: 1.5;
+  color: var(--c-hint);
+}
+
+/* ===== 面板与字段 ===== */
+.ps-panel { display: none; }
+.ps-panel.is-active { display: block; }
+
+.ps-field { margin-bottom: 12px; }
+
+.ps-field-label {
+  display: block;
+  margin: 0 0 8px 4px;
+  font-size: var(--row-value-size);
+  color: var(--c-sub);
+}
+
+.ps-area {
+  display: block;
+  width: 100%;
+  min-height: 96px;
+  padding: 14px 16px;
+  border: none;
+  border-radius: var(--card-radius);
+  background: var(--c-surface-2);
+  font-family: inherit;
+  /* 必须 >= 16px，否则 iOS 一聚焦就把整页放大 */
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--c-text);
+  resize: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.ps-area::placeholder { color: var(--c-hint); }
+/* 提示词正文动辄几千字，输入框给到能一眼看见上下文的高度 */
+.ps-area-lg { min-height: 260px; }
+
+/* 使用中那一行：只有一行，四角都是大圆角，选中态把值提亮一档 */
+.ps-use-row { margin-top: 0; }
+.ps-use-row.is-on .api-row-value { color: var(--c-text); }
+
+/* ===== 段落手风琴 ===== */
+.ps-blocks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--card-gap);
+}
+
+.ps-block {
+  overflow: hidden;
+  background: var(--card-bg);
+  border-radius: var(--card-radius-in);
+}
+.ps-block:first-child {
+  border-top-left-radius: var(--card-radius);
+  border-top-right-radius: var(--card-radius);
+}
+.ps-block:last-child {
+  border-bottom-left-radius: var(--card-radius);
+  border-bottom-right-radius: var(--card-radius);
+}
+
+/* 折叠头里套着开关按钮，本体只能是 div[role=button]，所以 cursor 要自己写 */
+.ps-block-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  padding: 10px 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* 停用的那一段压暗，但开关本身保持清晰 */
+.ps-block.is-off .ps-block-no,
+.ps-block.is-off .ps-block-text { opacity: 0.5; }
+
+.ps-block-no {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--c-surface-3);
+  font-size: var(--label-size);
+  color: var(--c-sub);
+  font-variant-numeric: tabular-nums;
+}
+
+.ps-block-text {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 两行是 span（外层折叠头里套着 button，只能用 span 撑结构），必须自己转成块级 */
+.ps-block-title {
+  display: block;
+  font-size: var(--row-name-size);
+  font-weight: var(--row-name-weight);
+  line-height: 1.3;
+  color: var(--c-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ps-block-title.is-empty { color: var(--c-hint); }
+
+/* 占位段的小标，跟在段名后面 */
+.ps-block-tag {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  background: var(--c-surface-3);
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  letter-spacing: 0.12em;
+  color: var(--c-sub);
+  vertical-align: 1px;
+}
+
+.ps-block-sub {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--row-value-size);
+  line-height: 1.3;
+  color: var(--c-sub);
+}
+
+/* ===== 启用开关：与世界书页同参数 ===== */
+/* 本体 44×26，靶区由 ::before 上下撑到 44px */
+.ps-switch {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  border-radius: var(--r-pill);
+  background: var(--c-surface-3);
+  transition: background var(--dur) var(--ease);
+}
+.ps-switch::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -9px;
+  bottom: -9px;
+}
+.ps-switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--c-bg);
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.22s var(--ease);
+}
+.ps-switch[aria-pressed="true"] { background: var(--c-accent-dark); }
+.ps-switch[aria-pressed="true"]::after { transform: translateX(18px); }
+
+/* 展开箭头：整个头是按钮，这里只做视觉 */
+.ps-block-chevron {
+  flex: none;
+  display: flex;
+  align-items: center;
+  color: var(--c-hint);
+  transition: transform 0.22s var(--ease);
+}
+.ps-block.is-open .ps-block-chevron { transform: rotate(180deg); }
+
+/* 折叠用 display 切换而不是高度动画：正文高度不定，动画只会抖 */
+.ps-block-body { display: none; }
+.ps-block.is-open .ps-block-body {
+  display: block;
+  padding: 0 14px 14px;
+}
+
+/* 占位段的说明：这一段没有正文可改，只讲它会被填成什么 */
+.ps-note {
+  padding: 12px 14px;
+  border-radius: var(--card-radius);
+  background: var(--c-surface-3);
+  font-size: var(--row-value-size);
+  line-height: 1.6;
+  color: var(--c-sub);
+}
+
+/* ===== 段落工具行：身份在左、挪位置与删除在右 ===== */
+.ps-block-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.ps-role {
+  flex: none;
+  display: flex;
+  gap: var(--card-gap);
+}
+
+.ps-role-btn {
+  min-width: 62px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--card-radius-in);
+  background: var(--c-surface-3);
+  font-size: var(--row-value-size);
+  letter-spacing: 0.04em;
+  color: var(--c-sub);
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.ps-role-btn:first-child {
+  border-top-left-radius: var(--r-pill);
+  border-bottom-left-radius: var(--r-pill);
+}
+.ps-role-btn:last-child {
+  border-top-right-radius: var(--r-pill);
+  border-bottom-right-radius: var(--r-pill);
+}
+.ps-role-btn.is-on {
+  background: var(--c-accent-dark);
+  color: var(--c-bg);
+}
+
+.ps-block-btns {
+  flex: 1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.ps-tool {
+  width: 36px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-pill);
+  background: var(--c-surface-3);
+  color: var(--c-accent-dark);
+  transition: background var(--dur) var(--ease), opacity var(--dur) var(--ease);
+}
+.ps-tool:active { background: var(--c-accent-dark); color: var(--c-bg); }
+/* 到顶 / 到底的那颗留在原位并压暗：直接藏掉会让另一颗左右横跳 */
+.ps-tool[disabled] {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.ps-add-block {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: var(--btn-h);
+  margin-top: 12px;
+  border-radius: var(--r-pill);
+  background: var(--c-surface-2);
+  font-size: var(--row-name-size);
+  font-weight: var(--row-name-weight);
+  color: var(--c-text);
+  transition: background var(--dur) var(--ease);
+}
+.ps-add-block:active { background: var(--press-bg); }
+
+/* ===== 完整预览 ===== */
+.ps-pv-stat {
+  margin: 0 4px 10px;
+  font-size: var(--row-value-size);
+  color: var(--c-sub);
+  font-variant-numeric: tabular-nums;
+}
+
+.ps-pv-sec + .ps-pv-sec { margin-top: var(--card-gap); }
+
+.ps-pv-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-radius: var(--card-radius) var(--card-radius) var(--card-radius-in) var(--card-radius-in);
+  background: var(--c-surface-3);
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  letter-spacing: 0.16em;
+  color: var(--c-sub);
+}
+
+.ps-copy {
+  flex: none;
+  height: 26px;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  background: var(--c-surface-2);
+  font-size: var(--row-value-size);
+  letter-spacing: 0;
+  color: var(--c-text);
+  transition: background var(--dur) var(--ease);
+}
+.ps-copy:active { background: var(--press-bg); }
+
+/* 预览正文照原样显示：换行、空行、缩进都是模型真会读到的样子，不做任何美化重排。
+ * 长 URL 与连着的英文必须能断，否则整块会横向撑出屏幕。
+ * 高度封在 62vh 里自己滚：整份提示词上万字，摊在页面流里会把 USER 那段推到十屏之外 */
+.ps-pv-body {
+  margin: var(--card-gap) 0 0;
+  max-height: 62vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 14px 16px;
+  border-radius: var(--card-radius-in) var(--card-radius-in) var(--card-radius) var(--card-radius);
+  background: var(--c-surface-2);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--c-text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* ===== 删除整份 ===== */
+.ps-danger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: var(--btn-h);
+  border-radius: var(--r-pill);
+  background: var(--c-surface-2);
+  font-size: var(--row-name-size);
+  font-weight: var(--row-name-weight);
+  color: var(--c-sub);           /* 全站严格灰阶，危险动作只靠文案区分，不用红色 */
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.ps-danger:active {
+  background: var(--c-accent-dark);
+  color: var(--c-bg);
+}
+
+/* ===== 弹窗差异 ===== */
+.ps-confirm-card { max-width: 300px; }
+
+.ps-confirm-text {
+  padding-bottom: 16px;
+  text-align: center;
+  font-size: var(--row-value-size);
+  line-height: 1.5;
+  color: var(--c-sub);
+}
+
+.ps-confirm-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* 必须清 flex：.api-btn 的 flex:1 把 flex-basis 压成 0，竖排时高度会塌成文字高 */
+.ps-confirm-btns .api-btn {
+  flex: none;
+  width: 100%;
+}
+
+/* 三选一时保存与不保存并排、取消独占一行，竖着堆三颗太高 */
+.ps-leave-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.ps-leave-btns [data-act="leave-cancel"] { grid-column: 1 / -1; }
+
+/* 减弱动态效果：取消横向位移与按压缩放，折叠与弹窗直接显示 / 隐藏 */
+@media (prefers-reduced-motion: reduce) {
+  .ps-page,
+  .ps-page.show,
+  .ps-detail,
+  .ps-detail.show {
+    transform: none;
+    transition: visibility 0s;
+  }
+  .ps-search { transition: none; }
+  .ps-switch::after { transition: none; }
+  .ps-use::after { transition: none; }
+  .ps-block-chevron { transition: none; }
+  .ps-menu {
+    transform: none;
+    transition: opacity 0.15s linear;
+  }
+  .ps-menu.show { transform: none; }
+  .ps-back { transition: background var(--dur) var(--ease); }
+  .ps-back:active,
+  .ps-round:active,
+  .ps-done:active {
+    transform: none;
+  }
+}

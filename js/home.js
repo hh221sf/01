@@ -298,6 +298,10 @@ function openApp(appId) {
     openTerminalPage()            // terminal.js 提供
     return
   }
+  if (appId === 'preset') {
+    openPresetPage()              // preset.js 提供
+    return
+  }
 
   showDevBanner(app.name)
 }

@@ -68,6 +68,8 @@
   <link rel="stylesheet" href="css/music.css?v=1.4.1">
   <!-- terminal.css 复用 setting-api.css 的页壳 / 顶栏 / 字段 / 按钮 / 分段卡槽，必须排在它之后 -->
   <link rel="stylesheet" href="css/terminal.css?v=1.0.0">
+  <!-- preset.css 复用 setting-api.css 的弹窗 / 卡槽 / 单行 / 字段 / 按钮，必须排在它之后 -->
+  <link rel="stylesheet" href="css/preset.css?v=1.0.0">
   <!-- beautify.css 复用 settings.css 的顶栏与 setting-api.css 的卡槽 / 按钮，必须排在这两个之后 -->
   <link rel="stylesheet" href="css/beautify.css?v=1.5.0">
   <!-- setting-theme.css 复用 setting-api.css 的外壳 / 卡槽，还要覆盖 home.css 与
@@ -131,7 +133,7 @@
   <script src="js/home-layout.js?v=1.5.0"></script>
   <!-- home-widgets.js 必须排在 home-layout.js 之后：归一化存档时要调 homeWidgetTypeExists() -->
   <script src="js/home-widgets.js?v=1.5.1"></script>
-  <script src="js/home.js?v=1.11.0"></script>
+  <script src="js/home.js?v=1.11.1"></script>
   <!-- home-drag.js 必须排在 home.js 之后：每帧让位后要调 homeRenderDesktop() 重排 -->
   <script src="js/home-drag.js?v=1.0.0"></script>
   <!-- beautify.js 依赖 store.js（开机恢复壁纸 / 图标）和 home.js 的 showToast() /
@@ -183,6 +185,11 @@
   <!-- terminal.js 依赖 store.js、home.js 的 escapeHtml() / showToast()，
        以及 setting-api.js 的 apiKeyFieldHtml() / apiBindEye() -->
   <script src="js/terminal.js?v=1.0.0"></script>
+  <!-- 预设的提示词正文：只有常量与默认段落表，不碰 DOM，必须排在 preset.js 之前 -->
+  <script src="js/preset-seed.js?v=1.0.0"></script>
+  <!-- preset.js 拼提示词时要读档案、世界书、账号与会话消息，
+       必须排在 profile.js / world.js / chat-main.js / chat-room.js 之后 -->
+  <script src="js/preset.js?v=1.0.0"></script>
   <script src="js/boot.js?v=1.2.0"></script>
 
   <script src="js/sw-register.js?v=1.0.0"></script>
