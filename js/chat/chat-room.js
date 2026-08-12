@@ -60,6 +60,7 @@ var CV_PAY_SUM = '[转账]'                  // 会话行摘要里转账消息�
 var CV_PAY_SIGN = '¥'
 var CV_PAY_MAX = 2000000                   // 单笔上限，分
 var CV_PAY_INT = 8                         // 整数位上限，只用来裁输入，真正的判定走 CV_PAY_MAX
+var CV_PAY_MEMO_MAX = 24                   // 留言上限，写转账弹窗与模型回复共用这一个数
 var CV_PAY_CAP = '单笔上限 ' + CV_PAY_SIGN + '20,000.00'
 var CV_PAY_OVER = '已超出单笔上限'
 var CV_PAY_TAKEN = '已收款'
@@ -184,20 +185,19 @@ var CV_MENU_GAP = 8              // 菜单与气泡之间
 var CV_MENU_EDGE = 12            // 菜单离屏幕两侧
 var CV_MENU_SAFE = 8             // 菜单离顶栏 / 底栏
 
-// 本期没有接模型，对方不会自动回复。为了能看到对方那一侧的气泡、头像、连续效果
-// 与转账的收款流程，第一次进某个好友的会话时塞这三条。
-// 接真实回复时删掉它与 cvSeed() 即可，其余不动
-var CV_SEED = [
-  { text: '在忙吗？' },
-  { text: '有空的话陪我聊会儿天吧。' },
-  { kind: 'transfer', amt: 5200, text: '请你喝奶茶' }
-]
+// 曾经这里有三条写死的示例消息（CV_SEED / cvSeed()）。接上魔法棒之后删掉了 ——
+// 留着的话每个新好友的第一句永远是同一段话，角色人设当场破功。
+// 新会话现在是空的，第一句由角色自己开口（《28》§4.10 的「主动开口」那一支）
 
 var _cvAll = null                // 全部会话，null 表示还没从存储里读过；读过之后它就是唯一真相
 var _cvSeq = 0
 var _cvId = ''                   // 当前会话的好友 id
 
 var _cvQuote = null              // 正在引用的那条的快照：{ id, me, text }，发出去就清空
+
+// 魔法棒这一轮的编号。退出会话、换好友、再点一次都让它 +1，
+// 回来的旧结果一律作废 —— 落进当前这条会话就是串台
+var _cvAiTurn = 0
 
 var _cvPress = null              // 长按记账：{ pointerId, x, y, bubble, timer }
 var _cvPicking = false           // 多选态
@@ -212,6 +212,7 @@ var _cvNameEl = null
 var _cvAvatarEl = null
 var _cvInputEl = null
 var _cvSendEl = null
+var _cvWandEl = null
 var _cvBarEl = null
 var _cvQBarEl = null             // 底栏上沿那条引用条，没在引用时 hidden
 var _cvQBarNameEl = null
@@ -551,34 +552,6 @@ function cvFind(id) {
   return null
 }
 
-// 第一次进这个好友的会话才塞示例。存不下就把键撤掉，下次打开再试，不弹提示打扰
-function cvSeed(id) {
-  var all = cvAll()
-  if (Object.prototype.hasOwnProperty.call(all, id)) return
-
-  var now = Date.now()
-  var rows = []
-  for (var i = 0; i < CV_SEED.length; i++) {
-    var s = CV_SEED[i]
-    _cvSeq++
-    var row = {
-      id: 'm' + now + '-' + _cvSeq,
-      me: false,
-      kind: cvKind(s.kind),
-      text: s.text,
-      at: now - (CV_SEED.length - i) * 60000
-    }
-    if (row.kind === 'transfer') {
-      row.amt = s.amt
-      row.st = 'wait'
-    }
-    rows.push(row)
-  }
-
-  all[id] = rows
-  if (!cvSave()) delete all[id]
-}
-
 // ===== 时间 =====
 function cvClock(ts) {
   if (!ts) return ''
@@ -672,7 +645,8 @@ function buildChatRoomPage() {
                  ' autocomplete="off" autocorrect="off" autocapitalize="sentences"' +
                  ' spellcheck="false" enterkeyhint="enter"></textarea>' +
       '</div>' +
-      '<button class="cv-tool" type="button" data-act="todo" aria-label="智能补写">' +
+      // 本期唯一的回复触发键：点一下，发一次请求，回来铺进列表（《28》§1）
+      '<button class="cv-tool cv-wand" type="button" data-act="ai-reply" aria-label="让对方回一轮">' +
         '<re-icon icon="wand3" size="20"></re-icon>' +
       '</button>' +
       '<button class="cv-send is-idle" type="button" data-act="send" aria-label="发送">' +
@@ -720,6 +694,7 @@ function buildChatRoomPage() {
   _cvAvatarEl = el.querySelector('.cv-peer-avatar img')
   _cvInputEl = el.querySelector('.cv-input')
   _cvSendEl = el.querySelector('.cv-send')
+  _cvWandEl = el.querySelector('.cv-wand')
   _cvBarEl = el.querySelector('.cv-bar')
   _cvQBarEl = el.querySelector('.cv-qbar')
   _cvQBarNameEl = el.querySelector('.cv-qbar-name')
@@ -895,7 +870,7 @@ function cvPayModalHtml() {
              '</div>' +
              '<div class="cv-pay-hint">' + CV_PAY_CAP + '</div>' +
              '<div class="cv-pay-memo">' +
-               '<input class="cv-pay-memo-input" type="text" maxlength="24" aria-label="转账说明"' +
+               '<input class="cv-pay-memo-input" type="text" maxlength="' + CV_PAY_MEMO_MAX + '" aria-label="转账说明"' +
                      ' placeholder="添加转账说明「选填」" autocomplete="off" autocorrect="off"' +
                      ' spellcheck="false">' +
              '</div>' +
@@ -1217,6 +1192,7 @@ function cvBindEvents(el) {
     if (act) {
       var name = act.getAttribute('data-act')
       if (name === 'send') { cvSend(); return }
+      if (name === 'ai-reply') { cvAiTap(); return }
       if (name === 'voice-open') { cvOpenVoice(); return }
       if (name === 'voice-close') { cvCloseVoice(); return }
       if (name === 'voice-mic') { cvMicToggle(); return }
@@ -2194,6 +2170,147 @@ function cvSend() {
   cvScrollBottom()
 }
 
+// ===== 魔法棒：让对方回一轮 =====
+// 请求与解析在 chat-ai.js，这里只管「点下去那一刻」和「回来之后怎么落库」。
+// 一次点击 = 一次请求 = 一轮回复：不做流式、不做自动续写、不做后台定时来消息（《28》§0）
+function cvAiTap() {
+  // 与 .cv-send.is-idle 同一个处理：拦在函数入口，不用 disabled
+  if (_cvWandEl.classList.contains('is-idle')) return
+
+  var id = _cvId
+  var c = ctFindContact(id)
+  if (!c) return                             // 好友在别处被删了：什么都不做
+
+  // 输入框里还有字：先当普通文字消息发出去。不发的话用户刚打的那句不在上下文里，
+  // 角色会回一句驴唇不对马嘴的话。
+  // 没发出去（存不下）就到此为止：那句话不在上下文里，这一轮回来的必然是驴唇不对马嘴的话，
+  // 提示由 cvSend() 自己弹过了，不再补第二句
+  if (_cvInputEl.value.trim()) {
+    cvSend()
+    if (_cvInputEl.value.trim()) return
+  }
+
+  _cvAiTurn++
+  var turn = _cvAiTurn
+  _cvWandEl.classList.add('is-idle')
+
+  cvAiReply(id, function(err, plan) {
+    // 退出会话页 / 切到另一个好友：这一路作废 —— 结果丢掉、不落库、不弹提示。
+    // 回来的东西属于上一条会话，落进当前这条就是串台
+    if (turn !== _cvAiTurn || _cvId !== id) return
+    _cvWandEl.classList.remove('is-idle')
+
+    if (err) { showToast(err, 2600); return }
+    if (!plan) return                        // 静默失败（好友没了这类）
+    cvAiApply(id, plan)
+  })
+}
+
+// 退出会话页 / 换好友时调：把正在跑的那一路作废，并把魔法棒解锁
+function cvAiCancel() {
+  _cvAiTurn++
+  if (_cvWandEl) _cvWandEl.classList.remove('is-idle')
+}
+
+// 撤回与转账改的是消息对象自身的字段，所以副本里每一条都得是新对象 ——
+// 失败时把整份数组换回去就还原了
+function cvAiCopy(m) {
+  var out = {}
+  for (var k in m) {
+    if (Object.prototype.hasOwnProperty.call(m, k)) out[k] = m[k]
+  }
+  return out
+}
+
+// 整轮攒好写一次：撤回、转账状态、新消息都改完再落一次盘。
+// 绝不半轮落进去 —— 半轮的结果比没有更糟，用户看到的是一段说到一半的话
+function cvAiApply(id, plan) {
+  var all = cvAll()
+  var had = Object.prototype.hasOwnProperty.call(all, id)
+  var before = had ? all[id] : []
+
+  var next = []
+  var byId = {}
+  var i
+  for (i = 0; i < before.length; i++) {
+    var copy = cvAiCopy(before[i])
+    next.push(copy)
+    byId[copy.id] = copy
+  }
+
+  var now = Date.now()
+
+  // 顺序定死：先撤回 → 再处理转账 → 最后压新消息。
+  // 反过来做，新消息的 id 会掺进撤回那一批
+  for (i = 0; i < plan.recalls.length; i++) {
+    var r = byId[plan.recalls[i]]
+    // 只认这条会话里对方发的、还没撤过的，其余静默跳过。原文照旧留着（《21》§15）
+    if (!r || r.me || r.rc) continue
+    r.rc = true
+    r.rcAt = now
+  }
+
+  for (i = 0; i < plan.decisions.length; i++) {
+    var d = byId[plan.decisions[i].id]
+    // 只认用户发来、还挂在待收款上的那些：自己发的转账不能自己收
+    if (!d || d.kind !== 'transfer' || !d.me || d.st !== 'wait') continue
+    d.st = plan.decisions[i].st
+  }
+
+  var qmap = {}
+  for (i = 0; i < plan.quotes.length; i++) qmap[plan.quotes[i].i] = plan.quotes[i].id
+
+  var textNo = 0
+  for (i = 0; i < plan.rows.length; i++) {
+    var row = plan.rows[i]
+    var ex = row.ex || {}
+    _cvSeq++
+    var m = {
+      id: 'm' + now + '-' + _cvSeq,
+      me: false,
+      kind: row.kind,
+      text: row.text,
+      at: now + i                            // 同一轮里按发送顺序排，差几毫秒就够
+    }
+    if (row.kind === 'transfer') {
+      m.amt = ex.amt
+      m.st = 'wait'                          // 刚发出去的转账一定是待收款
+    }
+    if (row.kind === 'location') m.addr = ex.addr || ''
+    if (row.kind === 'link') {
+      m.url = ex.url
+      m.desc = ex.desc || ''
+    }
+    // 角色发的照片是「文字照片」：只有描述、没有图，与加号面板的「拍照」同形态
+    if (row.kind === 'photo') {
+      m.src = ''
+      m.w = 0
+      m.h = 0
+    }
+    // 引用只挂在 text 气泡上，存的同样是快照，不联查原消息
+    if (row.kind === 'text') {
+      var qid = qmap[textNo]
+      textNo++
+      var src = qid ? byId[qid] : null
+      if (src) m.q = { id: src.id, me: src.me, text: cvQuoteText(src) }
+    }
+    next.push(m)
+    byId[m.id] = m
+  }
+
+  all[id] = next
+  if (!cvSave()) {
+    if (had) all[id] = before
+    else delete all[id]
+    showToast(CV_PUSH_FAIL)
+    return
+  }
+
+  var c = ctFindContact(id)
+  if (c) cvRenderList(ctFace(c))
+  cvScrollBottom()
+}
+
 // ===== 多功能面板 =====
 // 开关直接借聊天主页面的 ctShowModal() / ctHideModal()：两页的弹窗骨架是同一套，
 // 在这里再抄一份「先去 hidden、强制重排、再加 show」只会多一处要同步维护的地方
@@ -2802,7 +2919,7 @@ function openChatRoom(contactId) {
     if (!_cvEl) return
   }
 
-  cvSeed(contactId)
+  cvAiCancel()                               // 上一条会话还在跑的那一路作废，魔法棒解锁
   cvExitPick()                               // 多选态挂在常驻 DOM 上，进来必须是普通聊天的样子
   cvSetQuote(null)                           // 引用条同理，更何况上一次引的是别人会话里的消息
 
@@ -2857,6 +2974,7 @@ function closeChatRoom() {
   cvCloseRcView()
   cvStopPlay()                               // 播放的计时器不能跟着页面滑走还挂着
   cvStopHit()                                // 高亮的计时器同理
+  cvAiCancel()                               // 正在跑的那一轮作废：回来的东西属于这条会话，人已经走了
   cvExitPick()                               // 多选态也不能跟着滑出去，下次进来还得是它
   cvSetQuote(null)                           // 引的是这条会话里的消息，人都退出去了它没有意义
   _cvEl.classList.remove('show')
