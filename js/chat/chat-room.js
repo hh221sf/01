@@ -106,6 +106,12 @@ var CV_PHOTO_FAIL = '照片保存失败，浏览器存不下了'
 var CV_PHOTO_AR_MIN = 0.75
 var CV_PHOTO_AR_MAX = 1.3333
 
+// 译文。模型说外语时把译文写成「（译：…）」，见 PROMPT/28 §0.4 与本页 §17。
+// 括号连同「译：」都只是给这里认的标记，页面上一个字都不露 ——
+// 摊出来的是正文下面另起的一块，不带括号。
+// 认标记不认括号：中文正文里正常用的全角括号一律不动
+var CV_TR_RE = /[（(]\s*译\s*[：:]\s*([^（）()]*)[）)]/g
+
 // 撤回。撤回**不删内容**：原文连同 kind 与各自那几个字段照旧留在存储里，
 // 只多挂一个 rc 标记与撤回时刻，列表上折成一行提示，点提示再把原文摊开看。
 // 真实 IM 那种「撤回即销毁」在这里没有意义 —— 本站只有自己一个人，
@@ -195,13 +201,13 @@ var _cvId = ''                   // 当前会话的好友 id
 
 var _cvQuote = null              // 正在引用的那条的快照：{ id, me, text }，发出去就清空
 
-// 哪几条会话正在等回复，{ 好友 id: true }。每条会话只许一路，会话之间互不影响。
-// 退出会话页 / 换好友 / 回桌面都不动它：那一轮照跑，回来照落库（《28》§1.3）
-var _cvAiRun = {}
-
 var _cvPress = null              // 长按记账：{ pointerId, x, y, bubble, timer }
 var _cvPicking = false           // 多选态
 var _cvPicked = {}               // 多选态里勾上的消息 id，{ id: true }
+
+// 译文被放下来的消息 id，{ id: true }。只活在这一次运行里，不落存储 ——
+// 展不展开是「这一眼想不想看」，不是这条消息的属性
+var _cvTrOn = {}
 
 var _cvEl = null
 var _cvHeaderEl = null
@@ -439,7 +445,8 @@ function cvSummary(m) {
   if (m.kind === 'link') return CV_LINK_SUM + ' ' + m.text
   // 照片只显示占位：那条消息在页面上本来就是看图的，把内容摊在列表上与语音同一个理由
   if (m.kind === 'photo') return CV_PHOTO_SUM
-  return m.text
+  // 摘要与引用预览不带译文（§17）：这两处本来就短还要截断
+  return cvTransStrip(m.text)
 }
 
 // 好友没了，会话跟着走 —— 留着只会变成永远读不到的垃圾
@@ -604,7 +611,7 @@ function buildChatRoomPage() {
         '<button class="cv-act" type="button" data-act="todo" aria-label="定位">' +
           '<re-icon icon="pin-wave" size="20"></re-icon>' +
         '</button>' +
-        '<button class="cv-act" type="button" data-act="todo" aria-label="更多">' +
+        '<button class="cv-act" type="button" data-act="setting" aria-label="聊天设置">' +
           '<re-icon icon="info-circle" size="20"></re-icon>' +
         '</button>' +
       '</div>' +
@@ -1192,12 +1199,14 @@ function cvBindEvents(el) {
     if (act) {
       var name = act.getAttribute('data-act')
       if (name === 'send') { cvSend(); return }
+      if (name === 'setting') { openChatSetPage(_cvId); return }
       if (name === 'ai-reply') { cvAiTap(); return }
       if (name === 'voice-open') { cvOpenVoice(); return }
       if (name === 'voice-close') { cvCloseVoice(); return }
       if (name === 'voice-mic') { cvMicToggle(); return }
       if (name === 'voice-send') { cvVoiceSend(); return }
       if (name === 'voice-play') { cvVoiceTap(act); return }
+      if (name === 'trans') { cvTransTap(act); return }
       if (name === 'pay-new') { cvOpenPay(); return }
       if (name === 'pay-close') { cvClosePay(); return }
       if (name === 'pay-send') { cvPaySend(); return }
@@ -1428,7 +1437,8 @@ function cvRowHtml(m, first, last, avatar) {
   else if (m.kind === 'location') bubble = cvLocHtml(m)
   else if (m.kind === 'link') bubble = cvLinkHtml(m)
   else if (m.kind === 'photo') bubble = cvPhotoHtml(m)
-  else bubble = '<span class="cv-bubble">' + escapeHtml(m.text) + '</span>'
+  // 译文（§17）在气泡里跟着原文走，拼进去的字全过了 escapeHtml
+  else bubble = '<span class="cv-bubble"' + cvTransHost(m) + '>' + cvTransHtml(m.text) + '</span>'
 
   // 引用块摆在气泡**上面**、与它是兄弟不是父子：被引的那句不是这条消息的内容，
   // 塞进气泡里会看着像自己说过的话。四种气泡都能这么挂，卡片类的也不用单独开一套
@@ -1453,6 +1463,94 @@ function cvRowEl(id) {
     if (rows[i].getAttribute('data-id') === id) return rows[i]
   }
   return null
+}
+
+// ===== 译文 =====
+// 见 §17。译文只出现在气泡文字、语音文字块与照片描述这三处，三处共用下面这几个函数。
+// 三种口径分开：**看**的那一层折叠（cvTransHtml）、**存档**的那一层还原成普通括号
+// （cvTransPlain，撤回详情 / 收藏 / 复制）、**预览**的那一层整段去掉（cvTransStrip，
+// 会话行摘要与引用块）—— 预览本来就短还要截断，译文挤进去会把原文顶没。
+// 不管走哪一条，带「译：」的原样都不许露出去。
+
+// CV_TR_RE 是全局正则，lastIndex 会留在上一次的位置，test / exec 之前必须归零。
+// replace() 自己会归零，那一条不用管
+function cvHasTrans(text) {
+  CV_TR_RE.lastIndex = 0
+  return CV_TR_RE.test(text)
+}
+
+// 一条消息里的几段译文连成一段。按提示词的写法一条正文本来就只该有一段译文，
+// 真出了几段也只当成一段摊在下面 —— 分开摆要在正文里对位置，那是另一件事
+function cvTransOf(text) {
+  var out = []
+  var hit
+  CV_TR_RE.lastIndex = 0
+  while ((hit = CV_TR_RE.exec(text)) !== null) {
+    var t = hit[1].trim()
+    if (t) out.push(t)                       // 「（译：）」是空的，当没有这一段
+  }
+  return out.join(' ')
+}
+
+// 正文与译文各自过 escapeHtml，一段都不能漏。
+// 译文摆在正文下面、由一条实线隔开，默认收起（收起时这一块整个不在页面上）
+function cvTransHtml(text) {
+  var tr = cvTransOf(text)
+  return escapeHtml(cvTransStrip(text)) +
+         (tr ? '<span class="cv-tr">' + escapeHtml(tr) + '</span>' : '')
+}
+
+// 展开状态记在宿主那一层的 data-tron 上，CSS 只认它。整块是一个点击区（data-act），
+// 点气泡本身就开合 —— 收起时页面上没有别的可点的东西
+function cvTransHost(m) {
+  if (!cvHasTrans(m.text)) return ''
+  return ' data-act="trans" data-tr="' + escapeHtml(m.id) + '"' +
+         (_cvTrOn[m.id] ? ' data-tron' : '')
+}
+
+// 照片描述在弹窗里、不是拼 HTML 拼出来的，属性只能现挂。
+// 这里改用 innerHTML 而不是 textContent：填进去的字全过了 escapeHtml
+function cvTransPaint(el, m) {
+  el.innerHTML = cvTransHtml(m.text)
+  if (!cvHasTrans(m.text)) {
+    el.removeAttribute('data-act')
+    el.removeAttribute('data-tr')
+    el.removeAttribute('data-tron')
+    return
+  }
+  el.setAttribute('data-act', 'trans')
+  el.setAttribute('data-tr', m.id)
+  if (_cvTrOn[m.id]) el.setAttribute('data-tron', '')
+  else el.removeAttribute('data-tron')
+}
+
+function cvTransPlain(text) {
+  return text.replace(CV_TR_RE, function(all, t) {
+    t = t.trim()
+    return t ? '（' + t + '）' : ''
+  })
+}
+
+function cvTransStrip(text) {
+  return text.replace(CV_TR_RE, '')
+}
+
+// 点一下把这条消息的译文放下来，再点一下收回去。重画列表时靠 cvTransHost() 贴回去，
+// 页面重开则一律回到收起
+function cvTransTap(node) {
+  // 长按刚弹出菜单时抬手也会补一次 click，这一下不能顺手把译文展开
+  if (!_cvMenuModalEl.hidden) return
+
+  var host = node.closest('[data-tr]')
+  if (!host) return
+  var id = host.getAttribute('data-tr')
+  if (host.hasAttribute('data-tron')) {
+    host.removeAttribute('data-tron')
+    delete _cvTrOn[id]
+  } else {
+    host.setAttribute('data-tron', '')
+    _cvTrOn[id] = true
+  }
 }
 
 // ===== 语音条 =====
@@ -1511,7 +1609,7 @@ function cvVoiceHtml(m) {
              '<span class="cv-voice-secs">' + secs + '"</span>' +
            '</span>' +
          '</span>' +
-         '<span class="cv-voice-note">' + escapeHtml(m.text) + '</span>'
+         '<span class="cv-voice-note"' + cvTransHost(m) + '>' + cvTransHtml(m.text) + '</span>'
 }
 
 // 点一下：展开文字并从头播；再点一下：收起文字并停。
@@ -2109,9 +2207,10 @@ function cvPhotoSend() {
 
 // ===== 照片详情弹窗 =====
 function cvOpenPhotoView(m) {
-  // 描述是用户打进来的字，用 textContent 不用 innerHTML。
+  // 描述里可能带译文（§17），得让它能折 —— 走 cvTransPaint() 而不是 textContent，
+  // 填进去的字全过了 escapeHtml。
   // 空着就不占位，留一块空槽比没有更难看 —— 与链接详情里那块正文同一个处理
-  _cvPtTextEl.textContent = m.text
+  cvTransPaint(_cvPtTextEl, m)
   _cvPtTextEl.hidden = !m.text
   _cvPtTextEl.scrollTop = 0                  // 上一条看到一半的位置不能留给下一条
   _cvPtTimeEl.textContent = cvDayText(m.at) + ' ' + cvClock(m.at)
@@ -2171,12 +2270,12 @@ function cvSend() {
 }
 
 // ===== 魔法棒：让对方回一轮 =====
-// 请求与解析在 chat-ai.js，这里只管「点下去那一刻」和「回来之后怎么落库」。
+// 请求、通路与这一轮的记账在 chat-ai.js，这里只管「点下去那一刻」和「回来之后怎么落库」。
 // 一次点击 = 一次请求 = 一轮回复：不做流式、不做自动续写、不做后台定时来消息（《28》§0）
 function cvAiTap() {
   var id = _cvId
   // 与 .cv-send.is-idle 同一个处理：拦在函数入口，不用 disabled
-  if (_cvAiRun[id]) return
+  if (cvAiBusy(id)) return
 
   var c = ctFindContact(id)
   if (!c) return                             // 好友在别处被删了：什么都不做
@@ -2190,26 +2289,27 @@ function cvAiTap() {
     if (_cvInputEl.value.trim()) return
   }
 
-  _cvAiRun[id] = true
-  cvAiPaintWand()
+  cvAiReply(id)                              // 拦在前面的那几种会同步走一遍 cvAiLand()
+  cvAiPaintWand()                            // 真起飞了就该是暗的，同步失败了就还是亮的
+}
 
-  cvAiReply(id, function(err, plan) {
-    delete _cvAiRun[id]
-    cvAiPaintWand()                          // 人可能已经在别的会话里了，只画当前这条的
+// 结果的唯一落点：页内直发的、SW 送回来的、开机从信箱里捞出来的，全从这里进。
+// 记账那一步在 chat-ai.js 的 cvAiSettle() 里已经销掉了，这里只管界面与落库
+function cvAiLand(id, err, plan) {
+  cvAiPaintWand()                            // 人可能已经在别的会话里了，只画当前这条的
 
-    // 等这一轮的工夫里好友被删 / 账号注销了：与发送失败同一套，什么都不做也不弹
-    if (!ctFindContact(id)) return
+  // 等这一轮的工夫里好友被删 / 账号注销了：与发送失败同一套，什么都不做也不弹
+  if (!ctFindContact(id)) return
 
-    if (err) { showToast(cvAiErrText(id, err), 2600); return }
-    if (!plan) return                        // 静默失败（好友没了这类）
-    cvAiApply(id, plan)
-  })
+  if (err) { showToast(cvAiErrText(id, err), 2600); return }
+  if (!plan) return                          // 静默失败（好友没了这类）
+  cvAiApply(id, plan)
 }
 
 // 魔法棒的明暗只是「当前这条会话在不在等回复」的投影，不由谁随手设置
 function cvAiPaintWand() {
   if (!_cvWandEl) return
-  if (_cvAiRun[_cvId]) _cvWandEl.classList.add('is-idle')
+  if (cvAiBusy(_cvId)) _cvWandEl.classList.add('is-idle')
   else _cvWandEl.classList.remove('is-idle')
 }
 
@@ -2608,7 +2708,8 @@ function cvCopyText(m) {
 function cvMenuCopy() {
   var m = cvFind(_cvMenuMsgId)
   cvCloseMenu()                              // 这一项真的做了事，收起菜单
-  if (m) cvCopy(cvCopyText(m))
+  // 复制出去的是原文，译文（§17）跟着走，但带「译：」的标记不能一起复制出去
+  if (m) cvCopy(cvTransPlain(cvCopyText(m)))
 }
 
 // 引用完不发也无所谓：底栏那条随时能撤掉。顺手聚焦输入框 ——
@@ -2777,8 +2878,9 @@ function cvMenuRecall() {
 // 原文按 kind 摊成若干条「小标题 + 内容」。文字消息只有正文一条、不给它加小标题 ——
 // 卡上那枚小标已经说了这是一条文字消息。
 // 空着的选填项（转账留言、详细地址、链接正文）由 cvRcBodyHtml() 滤掉，这里照列不误
+// 这三处的正文可能带译文（§17）：存档口径不折叠，只把标记还原成普通括号
 function cvRcRows(m) {
-  if (m.kind === 'voice') return [['语音内容', m.text]]
+  if (m.kind === 'voice') return [['语音内容', cvTransPlain(m.text)]]
   if (m.kind === 'transfer') {
     return [['金额', CV_PAY_SIGN + cvPayText(m.amt)],
             ['留言', m.text],
@@ -2788,8 +2890,8 @@ function cvRcRows(m) {
   if (m.kind === 'link') return [['网站', m.text], ['地址', m.url], ['内容', m.desc]]
   // 撤回详情与收藏都不摆图，摊的是「这条消息说了什么」。
   // 描述空着时给占位那句顶上 —— 一条也没有的话那张卡就是全空的
-  if (m.kind === 'photo') return m.text ? [['描述', m.text]] : [['', CV_PHOTO_SUM]]
-  return [['', m.text]]
+  if (m.kind === 'photo') return m.text ? [['描述', cvTransPlain(m.text)]] : [['', CV_PHOTO_SUM]]
+  return [['', cvTransPlain(m.text)]]
 }
 
 function cvRcBodyHtml(m) {
@@ -2993,6 +3095,7 @@ function closeChatRoom() {
   cvClosePhoto()
   cvClosePhotoView()
   cvCloseRcView()
+  csHideNow()                                // 设置页盖在本页之上，跟着一起撤
   cvStopPlay()                               // 播放的计时器不能跟着页面滑走还挂着
   cvStopHit()                                // 高亮的计时器同理
   cvExitPick()                               // 多选态也不能跟着滑出去，下次进来还得是它

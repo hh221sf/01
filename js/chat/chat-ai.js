@@ -1,17 +1,25 @@
 // ===== 魔法棒：让对方现在回一轮 =====
 // 设计与理由见 PROMPT/28_聊天回复提示词（正式）.md，提示词本身住在预设里，见 PROMPT/30_预设页.md
 //
-// 本文件只管三件事：**拦在前面的检查（§1）、发请求（§2~§4）、把回来的 JSON 解析成一份计划（§5、§6）**。
+// 本文件管四件事：**拦在前面的检查（§1）、把这一轮发出去（§2~§4）、
+// 把回来的 JSON 解析成一份计划（§5、§6）、以及这一轮的存亡记账（§12）**。
 // 落库不在这里 —— 那一步要动 chat-room.js 的内存与落盘，写在它自己那边（cvAiApply()）。
+//
+// 请求有两条通路（§12）：有 Service Worker 就交给它跑，页面死了那一轮还在；
+// 没有就照旧页内直发。**两条通路回来之后走同一个解析出口 cvAiHandle()**。
+// 结果的唯一落点是 chat-room.js 的 cvAiLand()：SW 送回来的、页内直发的、
+// 开机从信箱里捞出来的，全都从那一个口子进去。
 //
 // 提示词一个字都不在这里拼：全文由 preset.js 的 psAssemble() 按当前使用中的预设拼出来。
 // 想改角色读到什么，去预设页改，不要在这里加段落 —— 加了就会有两套走形的实现。
 //
 // 依赖：store.js、home.js（showToast）、setting-api.js（apiNormalizeConfig / API_KEY_CONFIG）、
-//       preset.js（psAssemble）、chat-main.js（ctFindContact）、chat-room.js（cvList）。
-// 以上全部在**点下去那一刻**才用到，解析期不依赖任何一个。
+//       preset.js（psAssemble）、ai-inbox.js（aiInboxTakeAll）、
+//       chat-main.js（ctFindContact / ctLoad / ctRefreshChars）、chat-room.js（cvList / cvAiLand）。
+// 除了开机清信箱那一路，其余全部在**点下去那一刻**才用到。
 
 var AI_TIMEOUT = 60000           // §6：一轮最多等 60 秒
+var AI_STALE_MS = 180000         // §12：交给 SW 的那一轮超过 3 分钟没有回执，就判它死了
 var AI_MSG_MAX = 8               // §4.3 第 1 条：一轮最多 8 条消息
 
 // 失败一律说清楚，绝不塞一条兜底文字冒充回复
@@ -22,14 +30,63 @@ var AI_NET_FAIL = '回复失败，网络没连上'
 var AI_HTTP_FAIL = '回复失败'
 var AI_BAD_JSON = '回复失败，模型没有按格式输出'
 var AI_ALL_DROPPED = '回复失败，这一轮没有能用的内容'
+var AI_GONE = '上一轮回复没能完成'    // 页面或 SW 被系统收走了，不是网络的错，也不自动重发
+
+var AI_JOBS_KEY = 'chat.ai.jobs'
 
 // 贴在附图前面的那句说明。历史里对应的行标着「[照片｜原图见本轮附图]」，两处措辞要对得上
 var AI_SHOT_INTRO = '下面是最近对话里那几条照片消息的原图，每张图前面一行写着它属于哪条消息。' +
                     '这些图你是真的看得见的：按图上实际有的东西说话，随消息附的文字描述只是补充，' +
                     '两者对不上时以图为准。'
 
-// 这里不留全局序号：每一路只认自己闭包里的 settled，谁都作废不了谁。
-// 判废按会话归调用方管（chat-room.js 的 _cvAiRun），理由见《28》§11
+// ===== 这一轮的存亡记账（§12）=====
+// 正在等回复的那些，{ 好友 id: { jobId, at, via } }。**落盘**，所以刷新、重开都还认得。
+// via 是这一轮走的哪条通路：'sw' 交给了 Service Worker，'page' 是页内直发。
+// null 表示还没从存储里读过；读过之后它就是唯一真相
+var _cvAiJobs = null
+var _cvAiNo = 0
+var _cvAiLive = {}               // 本条命里亲手发出去的那些 jobId，判「上一条命的遗留」用
+var _cvAiSweepTimer = null
+
+function cvAiJobs() {
+  if (_cvAiJobs === null) _cvAiJobs = cvAiNormalizeJobs(storeGet(AI_JOBS_KEY, null))
+  return _cvAiJobs
+}
+
+// 存储是用户能随手改的，与消息同一条规矩：读进来先洗一遍
+function cvAiNormalizeJobs(raw) {
+  var out = {}
+  if (!raw || typeof raw !== 'object') return out
+  for (var id in raw) {
+    if (!Object.prototype.hasOwnProperty.call(raw, id)) continue
+    var j = raw[id]
+    if (!j || typeof j !== 'object' || typeof j.jobId !== 'string' || !j.jobId) continue
+    out[id] = { jobId: j.jobId, at: typeof j.at === 'number' ? j.at : 0, via: j.via === 'sw' ? 'sw' : 'page' }
+  }
+  return out
+}
+
+function cvAiJobAdd(contactId, via) {
+  var jobs = cvAiJobs()
+  _cvAiNo++
+  var jobId = 'j' + Date.now() + '-' + _cvAiNo
+  jobs[contactId] = { jobId: jobId, at: Date.now(), via: via }
+  _cvAiLive[jobId] = true
+  storeSet(AI_JOBS_KEY, jobs)
+  return jobId
+}
+
+function cvAiJobDel(contactId) {
+  var jobs = cvAiJobs()
+  if (!Object.prototype.hasOwnProperty.call(jobs, contactId)) return
+  delete jobs[contactId]
+  storeSet(AI_JOBS_KEY, jobs)
+}
+
+// 这条会话在不在等回复。魔法棒的明暗读的就是它
+function cvAiBusy(contactId) {
+  return Object.prototype.hasOwnProperty.call(cvAiJobs(), contactId)
+}
 
 // ===== 拦在前面的检查（§1）=====
 // 返回 { err } 或 { url, key, model, temperature }
@@ -62,37 +119,193 @@ function cvAiChatUrl(base) {
 }
 
 // ===== 唯一入口 =====
-// 给一条会话生成一轮回复。done(err, plan)：
-//   err 是要弹给用户的那句话；err 为空串表示「静默失败」（好友没了这类），什么都不弹。
-//   plan 是一份还没落库的计划，结构见 cvAiPlan()。
-function cvAiReply(contactId, done) {
+// 让一条会话跑一轮回复。**没有回调**：结果一律从 cvAiLand() 那个口子回去 ——
+// 交给 SW 的那一路可能在本页已经不在的时候才回来，回调这时候早就随页面一起没了。
+// 拦在前面的三种情况会当场落地（同步走一遍 cvAiLand），此时连这一轮的记账都还没起。
+function cvAiReply(contactId) {
   var c = typeof ctFindContact === 'function' ? ctFindContact(contactId) : null
   // 好友在别处被删了：与发送失败同一套 —— 什么都不做，也不弹提示
-  if (!c) { done('', null); return }
+  if (!c) { cvAiLand(contactId, '', null); return }
 
   var ep = cvAiEndpoint()
-  if (ep.err) { done(ep.err, null); return }
+  if (ep.err) { cvAiLand(contactId, ep.err, null); return }
 
   var msgs = cvList(contactId)
   var built = psAssemble({ charId: c.charId, contactId: contactId, msgs: msgs })
 
-  var settled = false
+  var sw = cvAiSw()
+  var jobId = cvAiJobAdd(contactId, sw ? 'sw' : 'page')
 
-  function finish(err, plan) {
-    if (settled) return                        // 超时先到，或者已经出过结果
-    settled = true
-    done(err, plan)
+  // 页内那一路：fetch 自己没有超时，地址不通时魔法棒会一直压着。
+  // 计时器压在取图之前起算：图在 IndexedDB 里，这一段同样可能卡住。
+  // 交给 SW 的那一路不在这里计时 —— 页面可能根本活不到那个时候，由过期清扫兜底
+  if (!sw) {
+    setTimeout(function() { cvAiSettle(contactId, jobId, { err: AI_NET_FAIL }) }, AI_TIMEOUT)
   }
-
-  // fetch 自己没有超时，地址不通时魔法棒会一直压着。
-  // 计时器压在取图之前起算：图在 IndexedDB 里，这一段同样可能卡住
-  setTimeout(function() { finish(AI_NET_FAIL, null) }, AI_TIMEOUT)
 
   // 原图是异步取的，取回来才知道请求体长什么样 —— 所以整条链路从这里往后都在回调里
   cvAiLoadShots(built.shots, function(shots) {
-    if (settled) return
-    cvAiSend(ep, cvAiMessages(built, shots), finish)
+    var payload = cvAiMessages(built, shots)
+    if (!payload.length) { cvAiSettle(contactId, jobId, { err: AI_NO_PRESET }); return }
+
+    // 不发 response_format：这是自定义渠道，对面可能是任何一家 OpenAI 兼容实现，
+    // 不认这个字段的会直接 400。JSON 由提示词要求，解析那一步再兜一次底
+    var body = JSON.stringify({
+      model: ep.model,
+      temperature: ep.temperature,
+      messages: payload
+    })
+
+    // 取图这一段可能跨过好几秒，SW 期间可能换代 —— 走之前再问一次
+    var now = cvAiSw()
+    if (sw && now) { cvAiPost(now, jobId, contactId, ep, body); return }
+    cvAiFetch(jobId, contactId, ep, body)
   })
+}
+
+// 有它就把这一轮交出去。首次访问在被 claim 之前拿不到 controller，那就走页内直发
+function cvAiSw() {
+  if (!navigator.serviceWorker) return null
+  return navigator.serviceWorker.controller || null
+}
+
+// 交给 SW：请求体已经拼好，它只负责发出去并把回来的原样投进信箱。
+// key 只在这条消息与 SW 的内存里过一道，绝不进信箱
+function cvAiPost(sw, jobId, contactId, ep, body) {
+  sw.postMessage({
+    type: 'ai-run',
+    jobId: jobId,
+    contactId: contactId,
+    url: ep.url,
+    key: ep.key,
+    body: body,
+    timeout: AI_TIMEOUT
+  })
+}
+
+// 页内直发。与 SW 那一路存进信箱的是同一个形状，好让 cvAiHandle() 只有一份
+function cvAiFetch(jobId, contactId, ep, body) {
+  fetch(ep.url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: 'Bearer ' + ep.key
+    },
+    body: body
+  }).then(function(res) {
+    return res.text().then(function(text) {
+      // 非 2xx 的正文一个字都不留：那里面可能带着 key
+      cvAiSettle(contactId, jobId, { ok: !!res.ok, status: res.status, text: res.ok ? text : '' })
+    })
+  })['catch'](function() {
+    // 浏览器直连拿不到区分度：跨域被拦和网络不通都是同一个不带状态码的 TypeError
+    cvAiSettle(contactId, jobId, { ok: false, status: 0, text: '' })
+  })
+}
+
+// ===== 这一轮的结账口 =====
+// 超时、页内直发、SW 的信、过期清扫全走这里。jobId 对不上就说明这一轮早结过账了，
+// 迟到的那个一律不算数 —— 不然一轮会落两次库
+function cvAiSettle(contactId, jobId, res) {
+  var job = cvAiJobs()[contactId]
+  if (!job || job.jobId !== jobId) return
+
+  cvAiJobDel(contactId)
+  delete _cvAiLive[jobId]
+
+  if (typeof res.err === 'string') { cvAiLand(contactId, res.err, null); return }
+  cvAiHandle(contactId, res)
+}
+
+// 两条通路共用的解析出口：{ ok, status, text } → 一句提示，或者一份计划
+function cvAiHandle(contactId, res) {
+  if (!res.ok) {
+    // 正文里的错误信息不往界面上抄 —— 那里面可能带着 key
+    var err = res.status ? AI_HTTP_FAIL + '（' + res.status + '）' : AI_NET_FAIL
+    cvAiLand(contactId, err, null)
+    return
+  }
+
+  var json = null
+  try {
+    json = JSON.parse(res.text)
+  } catch (e) {
+    json = null
+  }
+  if (!json) { cvAiLand(contactId, AI_BAD_JSON, null); return }
+
+  var text = cvAiContent(json)
+  if (!text) { cvAiLand(contactId, AI_BAD_JSON, null); return }
+
+  var data = cvAiJson(text)
+  if (!data || Object.prototype.toString.call(data.messages) !== '[object Array]') {
+    cvAiLand(contactId, AI_BAD_JSON, null)
+    return
+  }
+
+  var plan = cvAiPlan(data)
+  // 全部被校验丢完 = 整轮失败。绝不塞一条「……」冒充回复：
+  // 那等于往聊天记录里掺假数据，下一轮还会把这条假消息读进上下文
+  if (!plan.rows.length) { cvAiLand(contactId, AI_ALL_DROPPED, null); return }
+  cvAiLand(contactId, null, plan)
+}
+
+// ===== 信箱：把上一条命里没落地的那些收回来（§12）=====
+// 三个来叫的地方都走这一道：切回前台可能发生在开机装载完成之前，
+// 那时候读记账会读到一片空，还会把空的缓成「唯一真相」，正在跑的那些就此丢失
+function cvAiWake() {
+  storeReady(cvAiDrain)
+}
+
+// 落库、判死、弹提示都要读好友表与角色档案。开机这一路谁都还没装载过它们 ——
+// 不补这一句的话，捞回来的每一封信、清扫判死的每一条，都会被当成「好友已经没了」静默丢掉
+function cvAiPrep() {
+  if (_ctAccount) return
+  ctLoad()
+  ctRefreshChars()
+}
+
+// 开机、切回前台、SW 按门铃都来清一次。信取走了才落库，取和删在同一个事务里
+function cvAiDrain() {
+  if (typeof aiInboxTakeAll !== 'function') { cvAiSweep(); return }
+
+  aiInboxTakeAll(function(rows) {
+    cvAiPrep()
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i]
+      cvAiSettle(r.contactId, r.jobId, { ok: !!r.ok, status: r.status || 0, text: r.text || '' })
+    }
+    cvAiSweep()
+  })
+}
+
+// 页面被回收、SW 被杀、SW 换代，都会留下一条永远等不到回执的记账。
+// 不清的话那条会话的魔法棒**永久卡在暗色**。
+// 判死了就说没跑完，不自动重发 —— 那一次可能已经打到服务端并计过费，重发就是第二次扣费
+function cvAiSweep() {
+  cvAiPrep()                     // 定时器那一路可能是本页第一次要落东西，同样得先把好友表读进来
+
+  var jobs = cvAiJobs()
+  var now = Date.now()
+  var soon = 0
+
+  for (var id in jobs) {
+    if (!Object.prototype.hasOwnProperty.call(jobs, id)) continue
+    var job = jobs[id]
+    // 页内直发那一路的 fetch 跟着上一条命一起没了，重开之后一秒都不用等
+    var orphan = !_cvAiLive[job.jobId] && job.via !== 'sw'
+    var left = job.at + AI_STALE_MS - now
+    if (orphan || left <= 0) { cvAiSettle(id, job.jobId, { err: AI_GONE }); continue }
+    if (!soon || left < soon) soon = left
+  }
+
+  if (_cvAiSweepTimer !== null) {
+    clearTimeout(_cvAiSweepTimer)
+    _cvAiSweepTimer = null
+  }
+  // 还有没到期的就掐着最早那条的点回来看一眼：SW 死透了的话没有任何事件会叫醒我们
+  if (soon) _cvAiSweepTimer = setTimeout(cvAiSweep, soon + 200)
 }
 
 // 把图片本体取回来。取不到的那张直接跳过：图没了不该把整轮回复拖垮，
@@ -118,54 +331,6 @@ function cvAiLoadShots(shots, done) {
   }
 
   for (var i = 0; i < list.length; i++) load(i)
-}
-
-function cvAiSend(ep, payload, finish) {
-  if (!payload.length) { finish(AI_NO_PRESET, null); return }
-
-  var body = {
-    model: ep.model,
-    temperature: ep.temperature,
-    messages: payload
-  }
-  // 不发 response_format：这是自定义渠道，对面可能是任何一家 OpenAI 兼容实现，
-  // 不认这个字段的会直接 400。JSON 由提示词要求，解析那一步再兜一次底
-
-  fetch(ep.url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: 'Bearer ' + ep.key
-    },
-    body: JSON.stringify(body)
-  }).then(function(res) {
-    if (!res.ok) {
-      // 正文里的错误信息不往界面上抄 —— 那里面可能带着 key
-      finish(AI_HTTP_FAIL + '（' + res.status + '）', null)
-      return null
-    }
-    return res.json()
-  }).then(function(json) {
-    if (!json) return
-    var text = cvAiContent(json)
-    if (!text) { finish(AI_BAD_JSON, null); return }
-
-    var data = cvAiJson(text)
-    if (!data || Object.prototype.toString.call(data.messages) !== '[object Array]') {
-      finish(AI_BAD_JSON, null)
-      return
-    }
-
-    var plan = cvAiPlan(data)
-    // 全部被校验丢完 = 整轮失败。绝不塞一条「……」冒充回复：
-    // 那等于往聊天记录里掺假数据，下一轮还会把这条假消息读进上下文
-    if (!plan.rows.length) { finish(AI_ALL_DROPPED, null); return }
-    finish(null, plan)
-  })['catch'](function() {
-    // 浏览器直连拿不到区分度：跨域被拦和网络不通都是同一个不带状态码的 TypeError
-    finish(AI_NET_FAIL, null)
-  })
 }
 
 // 预设里段落的身份决定它进哪条消息。两条都空、又没有图的预设发不出去。
@@ -356,3 +521,19 @@ function cvAiDecisions(data) {
   }
   return out
 }
+
+// ===== 接线（§12）=====
+// 开机清一次信箱那一下由 boot.js 的 dismissBoot() 来叫：判死了要弹提示，
+// 而启动页盖在提示横幅之上，在它撤掉之前弹等于没弹
+
+// SW 按门铃。它只说「有信了」，正文一律自己去信箱取
+if (navigator.serviceWorker) {
+  navigator.serviceWorker.addEventListener('message', function(e) {
+    if (e.data && e.data.type === 'ai-done') cvAiWake()
+  })
+}
+
+// 被冻结过的页面收不到门铃，回到前台补一次
+document.addEventListener('visibilitychange', function() {
+  if (document.visibilityState === 'visible') cvAiWake()
+})

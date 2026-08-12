@@ -57,7 +57,10 @@
        必须排在这两个之后 -->
   <link rel="stylesheet" href="css/chat/chat-main.css?v=1.7.0">
   <!-- chat-room.css 是聊天主页面的下一级，只写自己的差异，必须排在 chat-main.css 之后 -->
-  <link rel="stylesheet" href="css/chat/chat-room.css?v=2.8.0">
+  <link rel="stylesheet" href="css/chat/chat-room.css?v=2.11.0">
+  <!-- chat-set.css 是会话页的下一级：复用 chat-main.css 的页壳与 setting-api.css 的
+       分段卡槽 / 分组小标题 / 开关，必须排在这两个之后 -->
+  <link rel="stylesheet" href="css/chat/chat-set.css?v=1.0.0">
   <!-- chat-wallet.css 同样是下一级：复用 chat-main.css 的页壳与「我的」列表行，
        必须排在它之后 -->
   <link rel="stylesheet" href="css/chat/chat-wallet.css?v=1.2.0">
@@ -164,7 +167,10 @@
   <script src="js/chat/chat-main.js?v=1.10.1"></script>
   <!-- chat-room.js 必须排在 chat-main.js 之后：会话页要用那边的
        ctFindContact() / ctFace() / ctMyAvatar() / ctRenderChats() 读同一份好友数据 -->
-  <script src="js/chat/chat-room.js?v=2.10.0"></script>
+  <script src="js/chat/chat-room.js?v=2.14.0"></script>
+  <!-- chat-set.js 由会话页顶栏那颗 info 点开：要用 chat-main.js 的
+       ctFindContact() / ctFace() 读同一份好友数据，必须排在它之后 -->
+  <script src="js/chat/chat-set.js?v=1.0.0"></script>
   <!-- chat-wallet.js 由「我的」页点开，解析期不依赖 chat-main.js，排在它之后只为顺序整齐 -->
   <script src="js/chat/chat-wallet.js?v=1.2.0"></script>
   <!-- chat-fav.js 必须排在 chat-room.js 之后：收藏页要用那边的
@@ -186,14 +192,17 @@
        以及 setting-api.js 的 apiKeyFieldHtml() / apiBindEye() -->
   <script src="js/terminal.js?v=1.0.0"></script>
   <!-- 预设的提示词正文：只有常量与默认段落表，不碰 DOM，必须排在 preset.js 之前 -->
-  <script src="js/preset-seed.js?v=1.2.0"></script>
+  <script src="js/preset-seed.js?v=1.3.2"></script>
   <!-- preset.js 拼提示词时要读档案、世界书、账号与会话消息，
        必须排在 profile.js / world.js / chat-main.js / chat-room.js 之后 -->
-  <script src="js/preset.js?v=1.2.0"></script>
+  <script src="js/preset.js?v=1.3.1"></script>
+  <!-- 魔法棒的信箱。service.js 也 importScripts 同一份，两边共用一张表；改了它要同步
+       改 service.js 里那句 importScripts 的版本号，否则 SW 拿的还是旧的 -->
+  <script src="js/chat/ai-inbox.js?v=1.0.0"></script>
   <!-- chat-ai.js 是魔法棒那一路：拼装走 preset.js 的 psAssemble()、落库走 chat-room.js，
        两边都只在点下去那一刻才用到，所以排在它们之后 -->
-  <script src="js/chat/chat-ai.js?v=1.2.0"></script>
-  <script src="js/boot.js?v=1.2.0"></script>
+  <script src="js/chat/chat-ai.js?v=1.3.0"></script>
+  <script src="js/boot.js?v=1.3.0"></script>
 
   <script src="js/sw-register.js?v=1.0.0"></script>
 

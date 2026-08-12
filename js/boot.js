@@ -116,6 +116,10 @@ function dismissBoot(reduced) {
 
   renderHomeOnce()
 
+  // 魔法棒上一条命里没落地的那些在这里收：判死了要弹提示，而启动页盖在提示横幅之上，
+  // 挂在 DOMContentLoaded 上的话那句话会整条被挡掉（《28》§12）
+  if (typeof cvAiWake === 'function') cvAiWake()
+
   var boot = document.getElementById('boot')
   if (!boot) return
   boot.classList.add('hidden')

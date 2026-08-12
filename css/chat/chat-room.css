@@ -884,6 +884,37 @@
 /* 展开状态记在气泡身上，文字块是它的相邻兄弟 —— 结构上两者必须紧挨着 */
 .cv-voice.is-open + .cv-voice-note { display: block; }
 
+/* ===== 译文 ===== */
+/* 见 PROMPT/21_聊天会话页.md §17。译文在正文**下面**、由一条实线隔开，仍在同一块里 ——
+ * 气泡文字、语音文字块与照片描述共用这一套。
+ * 实线与字都不写死颜色、也不用 --c-hint：我方气泡是深底、对方气泡是浅底，
+ * 只有继承 currentColor 再压透明度，两侧才都读得出来 */
+.cv-tr {
+  display: none;                 /* 默认收起：这一块整个不在页面上 */
+  position: relative;
+  margin-top: 6px;
+  padding-top: 6px;
+  opacity: 0.72;
+}
+
+/* 线比字淡得多：它只是把两段隔开，与正文一样深就成了一条横杠。
+ * 不写成 border 是因为 currentColor 调不了浓淡 —— 单画一条再压透明度，
+ * 叠上 .cv-tr 自己那层，最后落到 0.72 × 0.28 */
+.cv-tr::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.28;
+}
+
+/* 展开状态挂在宿主那一层（气泡 / 语音文字块 / 照片描述），整块就是那个点击区 */
+[data-tr] { cursor: pointer; }
+[data-tron] .cv-tr { display: block; }
+
 /* ===== 写语音弹窗 ===== */
 /* 居中卡片，骨架与「添加好友」那几张同一套（.api-modal 默认就是居中），本节只写卡里的东西 */
 .cv-voice-field {
