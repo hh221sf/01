@@ -113,7 +113,12 @@ var _psPanelTabsEl = null
 var _psPanelBtns = []
 var _psPanelEls = {}
 var _psDescEl = null
-var _psUsesEl = null
+var _psUseRowEl = null
+var _psUseValEl = null
+var _psUseHintEl = null
+var _psUseModalEl = null
+var _psUseListEl = null
+var _psUseNoteEl = null
 var _psBlocksEl = null
 var _psHold = null               // 长按计时器现场，超过 PS_DRAG_HOLD 就转成拖动
 var _psDrag = null               // 拖动现场
@@ -230,11 +235,15 @@ function psNewSlotBlock(slot, ref) {
 
 function psNormalizePreset(raw) {
   var src = raw && typeof raw === 'object' ? raw : {}
+  var home = psStr(src.home)
+  if (PS_USES.indexOf(home) === -1) home = ''
   return {
     id: psStr(src.id),
     name: psStr(src.name),
     description: psStr(src.description),
     seed: src.seed === true,           // 内置那一份：改得动，删不掉
+    // 只有内置那种有：它归哪个使用位置。归了就换不到别的位置去，见 psUseOptions()
+    home: home,
     blocks: psNormalizeBlocks(src.blocks),
     createdAt: psNum(src.createdAt),
     updatedAt: psNum(src.updatedAt)
@@ -277,6 +286,7 @@ function psNewPreset(seeded) {
     name: seeded ? PS_SEED_NAME : '',
     description: seeded ? PS_SEED_DESC : '',
     seed: !!seeded,
+    home: seeded ? PS_USE_MAIN : '',
     blocks: blocks,
     createdAt: 0,
     updatedAt: 0
@@ -323,6 +333,7 @@ function psAdoptSeed() {
   for (i = 0; i < _psList.length; i++) {
     if (_psList[i].name.trim() !== PS_SEED_NAME) continue
     _psList[i].seed = true
+    _psList[i].home = PS_USE_MAIN      // 那会儿只有私聊这一个位置，它就是私聊那一份
     // 概述只换没被用户改过的那份，改过的是用户自己的话
     if (_psList[i].description.trim() === PS_SEED_DESC_OLD) _psList[i].description = PS_SEED_DESC
     psPersistList(_psList)
@@ -378,7 +389,7 @@ function psSetActive(use, id) {
     return
   }
   psRenderList()
-  psPaintUseRows()
+  psPaintUseRow()
 }
 
 // ===== 提示词拼装 =====
@@ -1126,9 +1137,12 @@ function buildPresetDetail() {
         '</div>' +
 
         '<div class="ps-label">Status</div>' +
-        '<div class="ps-hint">这份预设接在哪个位置上。一个位置同一时刻只认一份，' +
-          '点一下就把这份换上去。</div>' +
-        '<div class="ps-uses"></div>' +
+        '<button class="api-row ps-use-row" type="button" data-act="use-pick">' +
+          '<span class="api-row-label">用在哪里</span>' +
+          '<span class="api-row-value is-empty">未使用</span>' +
+          '<span class="api-row-chevron"><re-icon icon="chevron-right" size="12"></re-icon></span>' +
+        '</button>' +
+        '<div class="ps-hint ps-use-hint"></div>' +
 
         '<div class="ps-delete-sec">' +
           '<div class="ps-label">Manage</div>' +
@@ -1172,6 +1186,7 @@ function buildPresetDetail() {
       '</section>' +
     '</div>' +
 
+    psUseModalHtml() +
     psCharModalHtml() +
     psDelModalHtml() +
     psLeaveModalHtml()
@@ -1183,7 +1198,12 @@ function buildPresetDetail() {
   _psNameInputEl = el.querySelector('.ps-quick-input')
   _psPanelTabsEl = el.querySelector('.ps-panel-tabs')
   _psDescEl = el.querySelector('[data-field="description"]')
-  _psUsesEl = el.querySelector('.ps-uses')
+  _psUseRowEl = el.querySelector('.ps-use-row')
+  _psUseValEl = el.querySelector('.ps-use-row .api-row-value')
+  _psUseHintEl = el.querySelector('.ps-use-hint')
+  _psUseModalEl = el.querySelector('.ps-use-modal')
+  _psUseListEl = el.querySelector('.ps-use-modal .api-modal-list')
+  _psUseNoteEl = el.querySelector('.ps-use-modal .ps-use-note')
   _psBlocksEl = el.querySelector('.ps-blocks')
   _psPvCharValEl = el.querySelector('[data-act="char-pick"] .api-row-value')
   _psPvStatEl = el.querySelector('.ps-pv-stat')
@@ -1215,6 +1235,23 @@ function psPanelTabHtml(id, name, active) {
            ' aria-selected="' + (active ? 'true' : 'false') + '" data-pstab="' + id + '">' +
            '<span>' + name + '</span>' +
          '</button>'
+}
+
+function psUseModalHtml() {
+  return '<div class="api-modal ps-use-modal" hidden>' +
+           '<div class="api-modal-scrim" data-act="use-close"></div>' +
+           '<div class="api-modal-card" role="dialog" aria-modal="true" aria-label="选择使用位置">' +
+             '<div class="api-modal-head">' +
+               '<h2 class="api-modal-title">用在哪里</h2>' +
+               '<div class="api-modal-eyebrow">WHERE IT RUNS</div>' +
+             '</div>' +
+             '<div class="api-modal-list scroll-area"></div>' +
+             '<div class="ps-use-note"></div>' +
+             '<div class="api-modal-foot">' +
+               '<button class="api-btn" type="button" data-act="use-close">取消</button>' +
+             '</div>' +
+           '</div>' +
+         '</div>'
 }
 
 function psCharModalHtml() {
@@ -1284,8 +1321,8 @@ function psBindDetailEvents(el) {
     var sw = e.target.closest('[data-btoggle]')
     if (sw) { psToggleBlockEnabled(sw.getAttribute('data-btoggle')); return }
 
-    var useRow = e.target.closest('[data-userow]')
-    if (useRow) { psUseDraft(useRow.getAttribute('data-userow')); return }
+    var upick = e.target.closest('[data-usepick]')
+    if (upick) { psPickUse(upick.getAttribute('data-usepick')); return }
 
     var mv = e.target.closest('[data-bmove]')
     if (mv) { psMoveBlock(mv.getAttribute('data-bmove'), mv.getAttribute('data-dir')); return }
@@ -1358,6 +1395,8 @@ function psHandleDetailAction(act) {
   if (act === 'done') { psSaveDraft(); return }
   if (act === 'go-preview') { psSelectPanel('preview'); return }
   if (act === 'add-block') { psAddBlock(); return }
+  if (act === 'use-pick') { psOpenUseModal(); return }
+  if (act === 'use-close') { psCloseUseModal(); return }
   if (act === 'char-pick') { psOpenCharModal(); return }
   if (act === 'char-close') { psCloseCharModal(); return }
   if (act === 'copy-sys') { psCopyPreview('system'); return }
@@ -1860,52 +1899,95 @@ function psCloseLeaveModal() {
 }
 
 // ===== 使用位置 =====
-// 「哪个位置用哪一份」是全局状态，不属于草稿：点下去当场生效，不等 DONE。
+// 「哪个位置用哪一份」是全局状态，不属于草稿：选下去当场生效，不等 DONE。
 // 还没保存过的新预设不能接上去 —— 那个 id 还不在库里
-function psUseDraft(use) {
+function psPickUse(use) {
+  psCloseUseModal()
   if (_psMode !== 'edit') {
     showToast('先保存这份预设，再接到使用位置上')
     return
   }
-  if (PS_USES.indexOf(use) === -1) return
+  if (psUseOptions(_psDraft).indexOf(use) === -1) return
   var cur = psActivePreset(use)
   if (cur && cur.id === _psDraft.id) return
   psSetActive(use, _psDraft.id)
   showToast('已接到「' + PS_USE_META[use].name + '」')
 }
 
-// 一个使用位置一行。以后 PS_USES 里多一项，这里自动就多一行
-function psRenderUseRows() {
-  if (!_psUsesEl) return
-  var html = ''
-  for (var i = 0; i < PS_USES.length; i++) {
-    var u = PS_USES[i]
-    html += '<button class="api-row ps-use-row" type="button" data-userow="' + u + '">' +
-              '<span class="api-row-label">' + escapeHtml(PS_USE_META[u].name) + '</span>' +
-              '<span class="api-row-value is-empty">未使用</span>' +
-              '<span class="api-row-chevron"><re-icon icon="chevron-right" size="12"></re-icon></span>' +
-            '</button>'
-  }
-  _psUsesEl.innerHTML = html
-  psPaintUseRows()
+// 这份预设能接到哪些位置。默认提示词跟着它自己那一个位置走，换不过去 ——
+// 以后别的位置也会各有一份自己的默认提示词，让它们互相顶替只会把两边都搅乱
+function psUseOptions(p) {
+  if (p && p.home && PS_USES.indexOf(p.home) !== -1) return [p.home]
+  return PS_USES
 }
 
-function psPaintUseRows() {
-  if (!_psUsesEl || !_psDraft) return
+// 这份预设现在正用在哪几个位置上
+function psUsedAt(p) {
+  var out = []
+  if (!p) return out
   for (var i = 0; i < PS_USES.length; i++) {
-    var row = psByAttr(_psUsesEl, 'data-userow', PS_USES[i])
-    if (!row) continue
     var cur = psActivePreset(PS_USES[i])
-    var on = _psMode === 'edit' && cur && cur.id === _psDraft.id
-    var val = row.querySelector('.api-row-value')
-    if (val) {
-      val.textContent = on ? '使用中' : '未使用'
-      if (on) val.classList.remove('is-empty')
-      else val.classList.add('is-empty')
-    }
-    if (on) row.classList.add('is-on')
-    else row.classList.remove('is-on')
+    if (cur && cur.id === p.id) out.push(PS_USE_META[PS_USES[i]].name)
   }
+  return out
+}
+
+// 值那一栏写的是位置名（「CHAT 私聊」），不是笼统的「使用中」——
+// 以后位置多起来，只说「使用中」等于什么都没说
+function psPaintUseRow() {
+  if (!_psUseValEl || !_psDraft) return
+  var at = _psMode === 'edit' ? psUsedAt(_psDraft) : []
+  _psUseValEl.textContent = at.length ? at.join('、') : '未使用'
+  if (at.length) {
+    _psUseValEl.classList.remove('is-empty')
+    _psUseRowEl.classList.add('is-on')
+  } else {
+    _psUseValEl.classList.add('is-empty')
+    _psUseRowEl.classList.remove('is-on')
+  }
+  if (_psUseHintEl) _psUseHintEl.textContent = psUseHint(_psDraft)
+}
+
+function psUseHint(p) {
+  if (psIsSeed(p)) {
+    return '默认提示词跟着「' + PS_USE_META[psUseOptions(p)[0]].name + '」走，换不到别的位置。'
+  }
+  return '一个位置同一时刻只认一份预设，选了就把这份换上去。'
+}
+
+function psOpenUseModal() {
+  if (!_psUseModalEl || !_psDraft) return
+  var opts = psUseOptions(_psDraft)
+  var html = ''
+  for (var i = 0; i < opts.length; i++) {
+    var u = opts[i]
+    var cur = psActivePreset(u)
+    var on = _psMode === 'edit' && cur && cur.id === _psDraft.id
+    html += '<button class="api-model' + (on ? ' is-selected' : '') + '" type="button"' +
+              ' data-usepick="' + u + '">' +
+              '<span class="api-model-name">' + escapeHtml(PS_USE_META[u].name) + '</span>' +
+              '<span class="api-model-check"><re-icon icon="check" size="' + PS_ICON_SIZE + '"></re-icon></span>' +
+            '</button>'
+  }
+  _psUseListEl.innerHTML = html
+
+  // 外角圆角靠 is-first / is-last 打上去，走 setting-api.js 的公共实现
+  var rows = []
+  var rowEls = _psUseListEl.querySelectorAll('.api-model')
+  for (var r = 0; r < rowEls.length; r++) rows.push(rowEls[r])
+  if (typeof apiApplyRowCorners === 'function') apiApplyRowCorners(rows)
+
+  if (_psUseNoteEl) _psUseNoteEl.textContent = psUseHint(_psDraft)
+
+  _psUseModalEl.hidden = false
+  void _psUseModalEl.offsetHeight
+  _psUseModalEl.classList.add('show')
+}
+
+function psCloseUseModal() {
+  if (!_psUseModalEl) return
+  _psUseModalEl.classList.remove('show')
+  _psUseModalEl.hidden = true
 }
 
 // ===== DONE 保存 =====
@@ -2027,7 +2109,8 @@ function psOpenDetail(mode, arg) {
   _psDraft.blocks = psSyncedBlocks(_psDraft)
 
   _psOpenBlock = ''
-  psCloseCharModal()                  // 上次留下的弹窗不能带进新一次打开
+  psCloseUseModal()                   // 上次留下的弹窗不能带进新一次打开
+  psCloseCharModal()
   psCloseDelModal()
   psCloseLeaveModal()
   psFillDetail()
@@ -2048,6 +2131,7 @@ function psCloseDetail() {
   if (!_psDetailEl) return
   psClearHold()                       // 按着不放时被别的路径关掉页面，长按计时器不能留着
   _psDrag = null
+  psCloseUseModal()
   psCloseCharModal()
   psCloseDelModal()
   psCloseLeaveModal()
@@ -2063,7 +2147,7 @@ function psFillDetail() {
   _psDescEl.value = _psDraft.description
 
   psPaintDetailTitle()
-  psRenderUseRows()
+  psPaintUseRow()
   psRenderBlocks()
 
   // 还没保存过的草稿没什么可删；默认提示词则是删不掉的那一份，入口整块收起

@@ -602,9 +602,18 @@
 /* 提示词正文动辄几千字，输入框给到能一眼看见上下文的高度 */
 .ps-area-lg { min-height: 260px; }
 
-/* 使用位置：一个位置一行，四角都是大圆角，接上的那一行把值提亮一档 */
-.ps-uses .api-row:first-child { margin-top: 0; }
+/* 使用位置：一行选位置，接上了就把值提亮一档 */
+.ps-use-row { margin-top: 0; }
 .ps-use-row.is-on .api-row-value { color: var(--c-text); }
+.ps-use-hint { margin: 10px 4px 0; }
+
+/* 选位置弹窗里那句说明：贴在清单下面，不占卡片 */
+.ps-use-note {
+  margin: 12px 4px 0;
+  font-size: var(--row-value-size);
+  line-height: 1.5;
+  color: var(--c-hint);
+}
 
 /* ===== 段落手风琴 ===== */
 .ps-blocks {
