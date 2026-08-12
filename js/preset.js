@@ -20,7 +20,9 @@ var PS_NAME_DEFAULT = '未命名预设'
 var PS_TITLE_DEFAULT = '预设详情'
 var PS_TITLE_EYEBROW = 'MY PRESET'
 var PS_SEED_NAME = '默认提示词'
-var PS_SEED_DESC = '按《28_聊天回复提示词（正式）》拆成的十一段，顺序即优先级。'
+var PS_SEED_DESC = '内置的这一份，随 App 一起铺下来，删不掉。段落可以改、可以关、可以挪；想另起一套就新建空白预设。'
+// 老数据里那句概述。认领旧的默认提示词时用它比对，只换没被用户改过的那份
+var PS_SEED_DESC_OLD = '按《28_聊天回复提示词（正式）》拆成的十一段，顺序即优先级。'
 var PS_BLOCK_DEFAULT = '未命名段落'
 var PS_ICON_SIZE = 16
 var PS_UNSET = '未填写'
@@ -29,13 +31,32 @@ var PS_UNSET = '未填写'
 var PS_WORLD_MAX = 24
 var PS_HISTORY_MAX = 24
 
-// 占位段：正文不归用户写，每次请求由 App 现拼。能开关、能挪位置，但不能删 ——
-// 删掉之后这份预设就再也没法把世界书 / 历史 / 任务送进去了，而页面上看不出少了什么。
-var PS_SLOTS = ['world', 'history', 'task']
+// 一轮最多随请求带几张原图。一张 1080px 的图就是几百到一千多 token，
+// 还要整块塞进请求体 —— 带满历史窗口里的图，等于每轮多发几 MB
+var PS_SHOT_MAX = 4
+
+// ===== 使用位置 =====
+// 一个位置同一时刻只认一份预设。以后要接「CHAT 群聊」就在这两处各补一项，
+// 页面上的 Status 那一段是照着这张表画出来的，不用另外改。
+var PS_USES = ['chat-private']
+var PS_USE_MAIN = 'chat-private'          // 列表页每行左边那枚圆点管的就是它
+var PS_USE_META = {
+  'chat-private': { name: 'CHAT 私聊', note: 'Chat 里的一对一会话' }
+}
+
+// 占位段：正文不归用户写，每次请求由 App 现拼。能开关、能挪位置，但不能删。
+// book / world 两种跟着世界书页走 —— 建一本全局世界书就多一条，删掉就少一条，见 psSyncedBlocks()；
+// history / task 每份预设恒有一条，删掉之后那份材料就再也送不进去，而页面上看不出少了什么。
+var PS_SLOTS = ['history', 'task']
+var PS_SLOT_KINDS = ['book', 'world', 'history', 'task']
 var PS_SLOT_META = {
-  world: {
+  book: {
     name: '世界书',
-    note: '由 App 现拼：全局世界书，加上绑定到当前角色的局部世界书；条目没写关键词就常驻注入，写了就按最近对话命中。一条都没命中时写「无启用条目。」，不会整段省掉。'
+    note: '由 App 现拼：这一本世界书里命中的条目。条目没写关键词就常驻注入，写了就按最近对话命中；一条都没命中时这一段整段不发。'
+  },
+  world: {
+    name: '局部世界书',
+    note: '由 App 现拼：绑定到当前角色的那几本局部世界书。局部书跟着角色走，摆不成固定的一条，所以合在这一段里；没有一本绑上当前角色时整段不发。'
   },
   history: {
     name: '最近对话',
@@ -49,8 +70,12 @@ var PS_SLOT_META = {
 
 var PS_ROLES = ['system', 'user']
 
+// 长按多久算「要拖」，以及按住之后手指挪多远就当是在滚页面
+var PS_DRAG_HOLD = 320
+var PS_DRAG_SLOP = 8
+
 var _psList = []                 // 已保存预设，页面里的唯一真相
-var _psActive = ''               // 当前使用中的预设 id
+var _psUse = {}                  // 使用位置 -> 预设 id
 var _psIdSeq = 0                 // 同一毫秒内连建两条也不会撞 id
 
 // 纯 UI 状态
@@ -88,9 +113,11 @@ var _psPanelTabsEl = null
 var _psPanelBtns = []
 var _psPanelEls = {}
 var _psDescEl = null
-var _psUseRowEl = null
-var _psUseValEl = null
+var _psUsesEl = null
 var _psBlocksEl = null
+var _psHold = null               // 长按计时器现场，超过 PS_DRAG_HOLD 就转成拖动
+var _psDrag = null               // 拖动现场
+var _psDragDone = false          // 刚拖完那一下的 click 要吃掉，否则会顺手展开这一段
 var _psPvCharValEl = null
 var _psPvStatEl = null
 var _psPvSysEl = null
@@ -139,8 +166,8 @@ function psByAttr(root, attr, value) {
 }
 
 function psIsSlot(slot) {
-  for (var i = 0; i < PS_SLOTS.length; i++) {
-    if (PS_SLOTS[i] === slot) return true
+  for (var i = 0; i < PS_SLOT_KINDS.length; i++) {
+    if (PS_SLOT_KINDS[i] === slot) return true
   }
   return false
 }
@@ -152,15 +179,19 @@ function psNormalizeBlock(raw) {
   return {
     id: psStr(src.id),
     slot: slot,
-    name: psStr(src.name),
+    ref: slot === 'book' ? psStr(src.ref) : '',  // 世界书那一条指向哪本书
+    // 占位段的段名不归用户写（展开后没有名称输入框），一律用代码里的那份 ——
+    // 存着的老名字会在改版之后跟说明对不上。book 那种的名字是书名，由 psSyncedBlocks() 现填
+    name: slot && slot !== 'book' ? PS_SLOT_META[slot].name : psStr(src.name),
     role: src.role === 'user' ? 'user' : 'system',
     content: slot ? '' : psStr(src.content),   // 占位段的正文归 App，存下来只会误导人
     enabled: src.enabled !== false             // 缺失按启用处理，老数据升上来不会整批变灰
   }
 }
 
-// 三个占位段各只能有一份，缺的补在最后：少了哪一个，那份材料就再也进不去，
-// 而页面上「有这段但没内容」和「压根没有这段」长得一模一样
+// 同一个占位段只留一份，缺的必需段补在最后：少了哪一个，那份材料就再也进不去，
+// 而页面上「有这段但没内容」和「压根没有这段」长得一模一样。
+// 跟着世界书走的 book / world 两种不在这里补，见 psSyncedBlocks()
 function psNormalizeBlocks(raw) {
   var list = Object.prototype.toString.call(raw) === '[object Array]' ? raw : []
   var out = []
@@ -170,22 +201,26 @@ function psNormalizeBlocks(raw) {
     var b = psNormalizeBlock(list[i])
     // 没有 id 的段无法定位，重复 id 会让编辑打到错的那一段，直接丢弃
     if (!b.id || seen[b.id]) continue
-    if (b.slot && slotSeen[b.slot]) continue
+    var key = b.slot ? b.slot + '|' + b.ref : ''
+    if (key && slotSeen[key]) continue
+    if (b.slot === 'book' && !b.ref) continue   // 不知道指哪本书的世界书段，留着只会拼出空段
     seen[b.id] = true
-    if (b.slot) slotSeen[b.slot] = true
+    if (key) slotSeen[key] = true
     out.push(b)
   }
   for (var k = 0; k < PS_SLOTS.length; k++) {
-    if (slotSeen[PS_SLOTS[k]]) continue
-    out.push(psNewSlotBlock(PS_SLOTS[k]))
+    if (slotSeen[PS_SLOTS[k] + '|']) continue
+    out.push(psNewSlotBlock(PS_SLOTS[k], ''))
   }
   return out
 }
 
-function psNewSlotBlock(slot) {
+// 世界书那种段的 id 由书 id 推出来：书名改了、预设重新同步了，指的还是同一条，顺序不会乱
+function psNewSlotBlock(slot, ref) {
   return {
-    id: psNewId('b'),
+    id: slot === 'book' ? 'b-book-' + ref : psNewId('b'),
     slot: slot,
+    ref: slot === 'book' ? ref : '',
     name: PS_SLOT_META[slot].name,
     role: slot === 'task' ? 'user' : 'system',
     content: '',
@@ -199,10 +234,26 @@ function psNormalizePreset(raw) {
     id: psStr(src.id),
     name: psStr(src.name),
     description: psStr(src.description),
+    seed: src.seed === true,           // 内置那一份：改得动，删不掉
     blocks: psNormalizeBlocks(src.blocks),
     createdAt: psNum(src.createdAt),
     updatedAt: psNum(src.updatedAt)
   }
+}
+
+// 使用位置表。老数据是一个字符串（那会儿只有一个位置），读回来并进私聊那一格
+function psNormalizeUse(raw) {
+  var out = {}
+  if (typeof raw === 'string') {
+    if (raw) out[PS_USE_MAIN] = raw
+    return out
+  }
+  if (!raw || typeof raw !== 'object') return out
+  for (var i = 0; i < PS_USES.length; i++) {
+    var id = psStr(raw[PS_USES[i]])
+    if (id) out[PS_USES[i]] = id
+  }
+  return out
 }
 
 function psNormalizeList(raw) {
@@ -218,17 +269,22 @@ function psNormalizeList(raw) {
   return out
 }
 
-// 空白预设也带三个占位段：没有它们的预设发出去只有规则、没有材料，等于坏的
+// 空白预设也带着占位段：没有它们的预设发出去只有规则、没有材料，等于坏的
 function psNewPreset(seeded) {
   var blocks = seeded && typeof psSeedBlocks === 'function' ? psSeedBlocks() : psNormalizeBlocks(null)
   return {
     id: psNewId('p'),
     name: seeded ? PS_SEED_NAME : '',
     description: seeded ? PS_SEED_DESC : '',
+    seed: !!seeded,
     blocks: blocks,
     createdAt: 0,
     updatedAt: 0
   }
+}
+
+function psIsSeed(p) {
+  return !!p && p.seed === true
 }
 
 function psFind(id) {
@@ -240,6 +296,38 @@ function psFind(id) {
 
 function psPersistList(list) {
   return storeSet(PS_KEY_LIST, list)
+}
+
+// 数据装载与页面是两件事：魔法棒可能在用户从没打开过预设页的情况下就要拼提示词。
+// 只跑一次，之后列表就在内存里
+var _psLoaded = false
+
+function psEnsureLoaded() {
+  if (_psLoaded) return
+  _psLoaded = true
+  _psList = psNormalizeList(storeGet(PS_KEY_LIST, null))
+  _psUse = psNormalizeUse(storeGet(PS_KEY_ACTIVE, null))
+  // 第一次用先把内置提示词那一份铺进去：空列表让人以为这个应用还没做完，
+  // 而这份预设正是《28》那套提示词的落地形态，不该让每个人自己抄一遍
+  if (!_psList.length) psSeedFirstRun()
+  else psAdoptSeed()
+}
+
+// 默认提示词从前没有标记，只能按名字认一次，认到了就补上不可删的印记。
+// 认不出来也不要紧 —— 最多是那一份变得可以删，不会有别的连锁
+function psAdoptSeed() {
+  var i
+  for (i = 0; i < _psList.length; i++) {
+    if (_psList[i].seed) return
+  }
+  for (i = 0; i < _psList.length; i++) {
+    if (_psList[i].name.trim() !== PS_SEED_NAME) continue
+    _psList[i].seed = true
+    // 概述只换没被用户改过的那份，改过的是用户自己的话
+    if (_psList[i].description.trim() === PS_SEED_DESC_OLD) _psList[i].description = PS_SEED_DESC
+    psPersistList(_psList)
+    return
+  }
 }
 
 // ===== 取值 =====
@@ -255,10 +343,10 @@ function psBlockName(b, i) {
   return PS_BLOCK_DEFAULT + (n < 10 ? '0' + n : n)
 }
 
-function psEnabledCount(p) {
+function psEnabledCount(blocks) {
   var n = 0
-  for (var i = 0; i < p.blocks.length; i++) {
-    if (p.blocks[i].enabled) n++
+  for (var i = 0; i < blocks.length; i++) {
+    if (blocks[i].enabled) n++
   }
   return n
 }
@@ -271,24 +359,26 @@ function psSearchText(p) {
   return out.toLowerCase()
 }
 
-// 当前使用中的那份。存的 id 找不到时退回第一份 —— 预设被删掉之后不能变成「谁都不用」
-function psActivePreset() {
-  var hit = psFind(_psActive)
+// 某个位置当前用的那份。存的 id 找不到时退回第一份 —— 预设被删掉之后不能变成「谁都不用」
+function psActivePreset(use) {
+  var hit = psFind(_psUse[use || PS_USE_MAIN])
   if (hit) return hit
   return _psList.length ? _psList[0] : null
 }
 
-function psSetActive(id) {
+function psSetActive(use, id) {
+  if (PS_USES.indexOf(use) === -1) return
   if (!psFind(id)) return
-  var old = _psActive
-  _psActive = id
-  if (!storeSet(PS_KEY_ACTIVE, id)) {
-    _psActive = old
+  var old = _psUse[use]
+  _psUse[use] = id
+  if (!storeSet(PS_KEY_ACTIVE, _psUse)) {
+    if (old) _psUse[use] = old
+    else delete _psUse[use]
     showToast('保存失败，浏览器不允许本地存储')
     return
   }
   psRenderList()
-  psPaintUseRow()
+  psPaintUseRows()
 }
 
 // ===== 提示词拼装 =====
@@ -296,6 +386,7 @@ function psSetActive(id) {
 // opts: { preset, charId, contactId, msgs, now }
 function psAssemble(opts) {
   var o = opts || {}
+  if (!o.preset) psEnsureLoaded()            // 魔法棒可能在预设页从没打开过时就调进来
   var preset = o.preset || psActivePreset()
   if (!preset) return { segs: [], system: '', user: '' }
 
@@ -304,11 +395,24 @@ function psAssemble(opts) {
   var msgs = o.msgs || psMsgsOf(o.contactId)
   var tokens = psTokens(char, acc, o.now || new Date())
 
+  // 世界书页里新建 / 删掉的书，在这里当场对上号 —— 用户可能建完书就直接去聊天，
+  // 从没打开过预设页。返回的是新数组，传进来的那份一个字都不动
+  var blocks = psSyncedBlocks(preset)
+
+  // 原图跟着「最近对话」走：那一段关掉时，附图前面那行消息 id 在提示词里根本没有对应的行，
+  // 模型会拿着一堆对不上号的图
+  var shots = psHasSlot(preset, 'history') ? psShots(msgs, tokens) : []
+  var shotMap = {}
+  for (var s = 0; s < shots.length; s++) shotMap[shots[s].id] = true
+
+  // 条目预算是全预设共用的一份：排在上面的世界书先取，取满就轮不到下面的了
+  var world = { left: PS_WORLD_MAX, hit: psHitText(msgs) }
+
   var segs = []
-  for (var i = 0; i < preset.blocks.length; i++) {
-    var b = preset.blocks[i]
+  for (var i = 0; i < blocks.length; i++) {
+    var b = blocks[i]
     if (!b.enabled) continue
-    var text = b.slot ? psSlotText(b.slot, o.charId, msgs, tokens) : b.content
+    var text = b.slot ? psSlotText(b, o.charId, msgs, tokens, shotMap, world) : b.content
     text = psFill(text, tokens)
     if (!text) continue                 // 空段不占位置，也不留一行空标题给模型数
     segs.push({ name: psBlockName(b, i), role: b.role, slot: b.slot, text: text })
@@ -317,8 +421,43 @@ function psAssemble(opts) {
   return {
     segs: segs,
     system: psJoinRole(segs, 'system'),
-    user: psJoinRole(segs, 'user')
+    user: psJoinRole(segs, 'user'),
+    // 本轮要随请求一起发出去的原图清单。这里只列「哪张图、贴什么说明」，
+    // 图片本体是异步的（asset-store.js），由 chat-ai.js 取回来再拼进请求
+    shots: shots
   }
+}
+
+function psHasSlot(preset, slot) {
+  for (var i = 0; i < preset.blocks.length; i++) {
+    if (preset.blocks[i].slot === slot && preset.blocks[i].enabled) return true
+  }
+  return false
+}
+
+// 历史窗口里带原图的照片，从新到旧取 PS_SHOT_MAX 张，再按时间正序排回来。
+// 只认真的有图那些（src 非空）：角色发的「文字照片」本来就只有描述，没有图可看
+function psShots(msgs, tokens) {
+  var list = psRecent(msgs || [])
+  var picked = []
+  for (var i = list.length - 1; i >= 0 && picked.length < PS_SHOT_MAX; i--) {
+    var m = list[i]
+    if (m.kind !== 'photo' || !m.src || m.rc) continue
+    picked.push(m)
+  }
+
+  var out = []
+  for (var k = picked.length - 1; k >= 0; k--) {
+    var p = picked[k]
+    out.push({
+      id: p.id,
+      assetId: p.src,
+      // 说明行与最近对话里那一行同格式：模型靠行首这个 id 把图和消息对上
+      label: '[' + p.id + '] ' + (p.me ? tokens['user'] : tokens['char']) +
+             '（' + psStamp(p.at) + '）发的这张照片：'
+    })
+  }
+  return out
 }
 
 // 段与段之间空一行，顺序就是预设里的顺序
@@ -381,11 +520,92 @@ function psFill(text, tokens) {
 }
 
 // ===== 占位段的正文 =====
-function psSlotText(slot, charId, msgs, tokens) {
-  if (slot === 'world') return psWorldText(charId, msgs)
-  if (slot === 'history') return psHistoryText(msgs, tokens)
-  if (slot === 'task') return psTaskText(msgs)
+function psSlotText(b, charId, msgs, tokens, shotMap, world) {
+  if (b.slot === 'book') return psBookText(b.ref, world)
+  if (b.slot === 'world') return psLocalWorldText(charId, world)
+  if (b.slot === 'history') return psHistoryText(msgs, tokens, shotMap)
+  if (b.slot === 'task') return psTaskText(msgs)
   return ''
+}
+
+// ===== 世界书跟着世界书页走 =====
+// 一本全局世界书 = Prompts 里一条能拖的段；局部书跟着角色走，摆不成固定的条，合成一段。
+// 这个函数只负责「对上号」：书没了就撤掉那一条，新建的书插在最近对话前面（世界书是材料，
+// 该排在历史与任务上面）。返回新数组，book 段是浅拷贝 —— 书名要现取，不能把传进来的那份改脏
+function psSyncedBlocks(preset, cached) {
+  var books = cached || psOrderedBooks()
+  var global = {}
+  var hasLocal = false
+  var i
+  for (i = 0; i < books.length; i++) {
+    if (books[i].scope === 'local') { hasLocal = true; continue }
+    global[books[i].id] = books[i]
+  }
+
+  var out = []
+  var seenBook = {}
+  var seenLocal = false
+  for (i = 0; i < preset.blocks.length; i++) {
+    var b = preset.blocks[i]
+    if (b.slot === 'book') {
+      var book = global[b.ref]
+      if (!book || seenBook[b.ref]) continue
+      seenBook[b.ref] = true
+      out.push({
+        id: b.id, slot: 'book', ref: b.ref, name: psBookName(book),
+        role: b.role, content: '', enabled: b.enabled
+      })
+      continue
+    }
+    if (b.slot === 'world') {
+      if (!hasLocal || seenLocal) continue
+      seenLocal = true
+    }
+    out.push(b)
+  }
+
+  var at = out.length
+  for (i = 0; i < out.length; i++) {
+    if (out[i].slot === 'history' || out[i].slot === 'task') { at = i; break }
+  }
+  for (i = 0; i < books.length; i++) {
+    if (books[i].scope === 'local' || seenBook[books[i].id]) continue
+    var add = psNewSlotBlock('book', books[i].id)
+    add.name = psBookName(books[i])
+    out.splice(at, 0, add)
+    at++
+  }
+  if (hasLocal && !seenLocal) { out.splice(at, 0, psNewSlotBlock('world', '')); at++ }
+  return out
+}
+
+function psBooks() {
+  if (typeof wbNormalizeBooks !== 'function' || typeof WB_KEY_BOOKS !== 'string') return []
+  return wbNormalizeBooks(storeGet(WB_KEY_BOOKS, null))
+}
+
+// 置顶的书排前面，与世界书页看到的顺序一致。只决定新书插进来时的先后，
+// 插进来之后顺序归用户拖
+function psOrderedBooks() {
+  var books = psBooks()
+  var out = []
+  var i
+  for (i = 0; i < books.length; i++) {
+    if (books[i].pinned) out.push(books[i])
+  }
+  for (i = 0; i < books.length; i++) {
+    if (!books[i].pinned) out.push(books[i])
+  }
+  return out
+}
+
+function psBookById(id) {
+  if (!id) return null
+  var books = psBooks()
+  for (var i = 0; i < books.length; i++) {
+    if (books[i].id === id) return books[i]
+  }
+  return null
 }
 
 // ===== 数据源：全部只读，取不到就当没有 =====
@@ -434,41 +654,43 @@ function psRecent(msgs) {
 }
 
 // ===== 世界书（《28》§4.8）=====
-function psWorldText(charId, msgs) {
-  var head = '世界书：'
-  if (typeof wbNormalizeBooks !== 'function' || typeof WB_KEY_BOOKS !== 'string') {
-    return head + '\n无启用条目。'
-  }
+// 一本书一段。一条都没命中就整段不发 —— 段落表里那一条摆在那儿，
+// 「这本书没命中」和「忘了拼世界书」在页面上分得清，不用再靠一句「无启用条目。」去区分
+function psBookText(bookId, world) {
+  var book = psBookById(bookId)
+  if (!book || !book.enabled) return ''
+  var rows = psBookRows(book, world, false)
+  if (!rows.length) return ''
+  return '世界书「' + psBookName(book) + '」：\n' + rows.join('\n\n')
+}
 
-  var books = wbNormalizeBooks(storeGet(WB_KEY_BOOKS, null))
-  var hit = psHitText(msgs)
-
-  // 置顶的书先取，剩下的按存储顺序补齐 —— 世界书吃满上下文之后，最近对话就该被挤掉了
-  var ordered = []
-  var j
-  for (j = 0; j < books.length; j++) {
-    if (books[j].pinned) ordered.push(books[j])
-  }
-  for (j = 0; j < books.length; j++) {
-    if (!books[j].pinned) ordered.push(books[j])
-  }
-
+// 局部书合成一段：它们只在绑定到当前角色时才算数，所以行头要带书名区分
+function psLocalWorldText(charId, world) {
+  var books = psOrderedBooks()
   var out = []
-  for (var i = 0; i < ordered.length && out.length < PS_WORLD_MAX; i++) {
-    var b = ordered[i]
-    if (!b.enabled) continue
-    if (b.scope === 'local' && !psBoundTo(b, charId)) continue
-    for (var k = 0; k < b.entries.length && out.length < PS_WORLD_MAX; k++) {
-      var e = b.entries[k]
-      if (!e.enabled) continue
-      if (!psEntryHit(e, hit)) continue
-      out.push('【' + psBookName(b) + ' / ' + psEntryTitle(e, k) + '】\n' + e.content)
-    }
+  for (var i = 0; i < books.length; i++) {
+    var b = books[i]
+    if (b.scope !== 'local' || !b.enabled) continue
+    if (!psBoundTo(b, charId)) continue
+    var rows = psBookRows(b, world, true)
+    for (var k = 0; k < rows.length; k++) out.push(rows[k])
   }
+  if (!out.length) return ''
+  return '局部世界书：\n' + out.join('\n\n')
+}
 
-  // 一条都没命中也要留着这一段：省掉会让「没有世界书」和「忘了拼世界书」长得一模一样
-  if (!out.length) return head + '\n无启用条目。'
-  return head + '\n' + out.join('\n\n')
+// 预算是全预设共用的一份，取一条减一格：世界书吃满上下文之后，最近对话就该被挤掉了
+function psBookRows(book, world, withName) {
+  var out = []
+  for (var i = 0; i < book.entries.length && world.left > 0; i++) {
+    var e = book.entries[i]
+    if (!e.enabled) continue
+    if (!psEntryHit(e, world.hit)) continue
+    world.left--
+    var head = withName ? psBookName(book) + ' / ' + psEntryTitle(e, i) : psEntryTitle(e, i)
+    out.push('【' + head + '】\n' + e.content)
+  }
+  return out
 }
 
 function psBoundTo(book, charId) {
@@ -515,16 +737,17 @@ function psEntryTitle(e, i) {
 }
 
 // ===== 最近对话（《28》§4.9）=====
-function psHistoryText(msgs, tokens) {
+function psHistoryText(msgs, tokens, shotMap) {
   var head = '最近对话：'
   var list = psRecent(msgs || [])
   if (!list.length) return head + '\n暂无。'
 
+  var map = shotMap || {}
   var rows = []
   for (var i = 0; i < list.length; i++) {
     var m = list[i]
     var who = m.me ? tokens['user'] : tokens['char']
-    var body = m.rc ? '[已撤回]' : psQuotePrefix(m, tokens) + psMsgBody(m)
+    var body = m.rc ? '[已撤回]' : psQuotePrefix(m, tokens) + psMsgBody(m, map[m.id] === true)
     // 一行 = 一条消息：正文里换一次行，第二行就变成一条没有 id 的消息，撤回和引用会挂错
     rows.push('[' + m.id + '] ' + who + '（' + psStamp(m.at) + '）: ' + psFlat(body))
   }
@@ -548,10 +771,17 @@ function psQuotePrefix(m, tokens) {
   return '引用「' + who + ': ' + m.q.text + '」'
 }
 
-function psMsgBody(m) {
+// shot 为真表示这条照片的原图随本轮请求一起发出去了，行文要说清楚 ——
+// 不说的话模型会照着「你只能看到描述」那条老规矩，把已经摆在眼前的图当不存在
+function psMsgBody(m, shot) {
   if (m.rc) return '[已撤回]'
   if (m.kind === 'voice') return '[语音] ' + m.text
-  if (m.kind === 'photo') return '[照片] ' + (m.text || '（对方没有写描述）')
+  if (m.kind === 'photo') {
+    if (shot) {
+      return '[照片｜原图见本轮附图] ' + (m.text || '（没有写描述，以附图为准）')
+    }
+    return '[照片] ' + (m.text || '（对方没有写描述）')
+  }
   if (m.kind === 'location') return '[位置] ' + m.text + (m.addr ? '，详细地址"' + m.addr + '"' : '')
   if (m.kind === 'transfer') {
     return '[转账] ¥' + psMoney(m.amt) +
@@ -633,17 +863,15 @@ function buildPresetPage() {
       '<div class="ps-list-sec" hidden>' +
         '<div class="ps-sec">预设集</div>' +
         '<div class="ps-list"></div>' +
-        '<div class="ps-tip">左边那枚圆点是「这次对话用哪份」，同一时刻只有一份在用。</div>' +
+        '<div class="ps-tip">左边那枚圆点是「' + PS_USE_META[PS_USE_MAIN].name +
+          '用哪一份」，同一个使用位置底下只认一份。</div>' +
       '</div>' +
 
       '<div class="ps-empty" hidden></div>' +
 
       '<div class="ps-actions" hidden>' +
-        '<button class="api-btn" type="button" data-act="new-blank">' +
+        '<button class="api-btn api-btn-primary" type="button" data-act="new-blank">' +
           '<re-icon icon="plus" size="' + PS_ICON_SIZE + '"></re-icon>空白预设' +
-        '</button>' +
-        '<button class="api-btn api-btn-primary" type="button" data-act="new-seed">' +
-          '<re-icon icon="magic-stick" size="' + PS_ICON_SIZE + '"></re-icon>' + PS_SEED_NAME +
         '</button>' +
       '</div>' +
     '</div>' +
@@ -652,10 +880,6 @@ function buildPresetPage() {
     '<div class="ps-menu-scrim" hidden data-act="menu-close"></div>' +
     '<div class="ps-menu-blur" hidden></div>' +
     '<div class="ps-menu" hidden role="menu">' +
-      '<button class="ps-menu-item" type="button" role="menuitem" data-act="new-seed">' +
-        '<span class="ps-menu-text">新建' + PS_SEED_NAME + '</span>' +
-        '<span class="ps-menu-ico"><re-icon icon="magic-stick" size="18"></re-icon></span>' +
-      '</button>' +
       '<button class="ps-menu-item" type="button" role="menuitem" data-act="new-blank">' +
         '<span class="ps-menu-text">新建空白预设</span>' +
         '<span class="ps-menu-ico"><re-icon icon="clipboard-add" size="18"></re-icon></span>' +
@@ -700,7 +924,7 @@ function psBindPageEvents(el) {
   el.addEventListener('click', function(e) {
     // 使用中那枚圆点必须先判：点它不能顺带打开编辑页
     var use = e.target.closest('[data-use]')
-    if (use) { psSetActive(use.getAttribute('data-use')); return }
+    if (use) { psSetActive(PS_USE_MAIN, use.getAttribute('data-use')); return }
 
     var act = e.target.closest('[data-act]')
     if (act) { psHandleAction(act.getAttribute('data-act')); return }
@@ -730,7 +954,6 @@ function psHandleAction(act) {
   if (act === 'menu') { psToggleMenu(); return }
   if (act === 'menu-close') { psCloseMenu(); return }
   if (act === 'new-blank') { psCloseMenu(); psOpenDetail('create'); return }
-  if (act === 'new-seed') { psCloseMenu(); psOpenDetail('create-seed'); return }
 }
 
 // ===== 可折叠搜索行 =====
@@ -809,14 +1032,18 @@ function psRenderList() {
   _psActionsEl.hidden = list.length > 0 || !!empty
 }
 
+// 世界书清单读一次传下去：每行都要按它算段数，一行读一次等于把整个世界书库洗好几遍
 function psRowsHtml(list) {
+  var books = psOrderedBooks()
   var html = ''
-  for (var i = 0; i < list.length; i++) html += psRowHtml(list[i])
+  for (var i = 0; i < list.length; i++) html += psRowHtml(list[i], books)
   return '<div class="ps-rows">' + html + '</div>'
 }
 
-function psRowHtml(p) {
+// 段数按「对上号之后」的算：世界书那几条还没落盘，但角色这一轮真的会读到
+function psRowHtml(p, books) {
   var name = psNameOf(p)
+  var blocks = psSyncedBlocks(p, books)
   var on = psActivePreset() === p
   return '<div class="ps-row' + (on ? ' is-on' : '') + '" role="button" tabindex="0"' +
            ' data-id="' + escapeHtml(p.id) + '" aria-label="' + escapeHtml(name) + '">' +
@@ -827,7 +1054,7 @@ function psRowHtml(p) {
              '<div class="ps-row-name">' + escapeHtml(name) + '</div>' +
              '<span class="ps-meta">' +
                '<re-icon icon="layers" size="13"></re-icon>' +
-               '<span>' + psEnabledCount(p) + ' / ' + p.blocks.length + ' 段启用' +
+               '<span>' + psEnabledCount(blocks) + ' / ' + blocks.length + ' 段启用' +
                  '<span class="ps-meta-en">' + (on ? 'IN USE' : 'IDLE') + '</span>' +
                '</span>' +
              '</span>' +
@@ -899,11 +1126,9 @@ function buildPresetDetail() {
         '</div>' +
 
         '<div class="ps-label">Status</div>' +
-        '<button class="api-row ps-use-row" type="button" data-act="use">' +
-          '<span class="api-row-label">生成回复时用这份</span>' +
-          '<span class="api-row-value is-empty">未使用</span>' +
-          '<span class="api-row-chevron"><re-icon icon="chevron-right" size="12"></re-icon></span>' +
-        '</button>' +
+        '<div class="ps-hint">这份预设接在哪个位置上。一个位置同一时刻只认一份，' +
+          '点一下就把这份换上去。</div>' +
+        '<div class="ps-uses"></div>' +
 
         '<div class="ps-delete-sec">' +
           '<div class="ps-label">Manage</div>' +
@@ -915,8 +1140,9 @@ function buildPresetDetail() {
 
       '<section class="ps-panel" data-pspanel="blocks" role="tabpanel" aria-label="Prompts">' +
         '<div class="ps-label">Order</div>' +
-        '<div class="ps-hint">从上到下就是角色读到的顺序。世界书、最近对话、本次任务这三段的正文由 App 现拼，' +
-          '能开关、能上下挪，但删不掉。</div>' +
+        '<div class="ps-hint">从上到下就是角色读到的顺序，长按一条就能拖着上下挪。' +
+          '世界书、最近对话、本次任务这几段的正文由 App 现拼，能开关、能挪，但删不掉；' +
+          '世界书那几条跟着世界书页走，建一本就多一条。</div>' +
         '<div class="ps-blocks"></div>' +
         '<button class="ps-add-block" type="button" data-act="add-block">' +
           '<re-icon icon="plus" size="' + PS_ICON_SIZE + '"></re-icon>新增段落' +
@@ -957,8 +1183,7 @@ function buildPresetDetail() {
   _psNameInputEl = el.querySelector('.ps-quick-input')
   _psPanelTabsEl = el.querySelector('.ps-panel-tabs')
   _psDescEl = el.querySelector('[data-field="description"]')
-  _psUseRowEl = el.querySelector('.ps-use-row')
-  _psUseValEl = el.querySelector('.ps-use-row .api-row-value')
+  _psUsesEl = el.querySelector('.ps-uses')
   _psBlocksEl = el.querySelector('.ps-blocks')
   _psPvCharValEl = el.querySelector('[data-act="char-pick"] .api-row-value')
   _psPvStatEl = el.querySelector('.ps-pv-stat')
@@ -1051,9 +1276,16 @@ function psBindDetailEvents(el) {
   if (back) back.addEventListener('click', psBackFromDetail)
 
   el.addEventListener('click', function(e) {
+    // 刚拖完那一下的 click 归拖动，不能顺手展开被拖的那一段。
+    // 只挡折叠头，页面上别的按钮该点还是能点
+    if (_psDragDone && e.target.closest('[data-bopen]')) return
+
     // 段落开关嵌在折叠头里面，必须先判：点它不能顺带展开段落
     var sw = e.target.closest('[data-btoggle]')
     if (sw) { psToggleBlockEnabled(sw.getAttribute('data-btoggle')); return }
+
+    var useRow = e.target.closest('[data-userow]')
+    if (useRow) { psUseDraft(useRow.getAttribute('data-userow')); return }
 
     var mv = e.target.closest('[data-bmove]')
     if (mv) { psMoveBlock(mv.getAttribute('data-bmove'), mv.getAttribute('data-dir')); return }
@@ -1095,6 +1327,16 @@ function psBindDetailEvents(el) {
     _psDraft.description = this.value
   })
 
+  // 长按拖动。touchmove 必须是非 passive 的，不然拖动中拦不住页面跟着滚；
+  // 鼠标那一路的 move / up 挂在 document 上，手滑出列表也不会把现场丢在半路
+  _psBlocksEl.addEventListener('touchstart', psPressStart, { passive: true })
+  _psBlocksEl.addEventListener('touchmove', psPressMove, { passive: false })
+  _psBlocksEl.addEventListener('touchend', psPressEnd)
+  _psBlocksEl.addEventListener('touchcancel', psPressEnd)
+  _psBlocksEl.addEventListener('mousedown', psPressStart)
+  document.addEventListener('mousemove', psPressMove)
+  document.addEventListener('mouseup', psPressEnd)
+
   // 段落输入走委托并且只定点更新折叠头 —— 重渲染整列表会丢焦点
   _psBlocksEl.addEventListener('input', function(e) {
     var t = e.target
@@ -1116,7 +1358,6 @@ function psHandleDetailAction(act) {
   if (act === 'done') { psSaveDraft(); return }
   if (act === 'go-preview') { psSelectPanel('preview'); return }
   if (act === 'add-block') { psAddBlock(); return }
-  if (act === 'use') { psUseDraft(); return }
   if (act === 'char-pick') { psOpenCharModal(); return }
   if (act === 'char-close') { psCloseCharModal(); return }
   if (act === 'copy-sys') { psCopyPreview('system'); return }
@@ -1164,7 +1405,7 @@ function psRenderBlocks() {
           '<span class="ps-block-text">' +
             '<span class="ps-block-title' + (b.name.trim() ? '' : ' is-empty') + '">' +
               escapeHtml(psBlockName(b, i)) +
-              (b.slot ? '<span class="ps-block-tag">SLOT</span>' : '') +
+              (b.slot ? '<span class="ps-block-tag">' + psBlockTag(b) + '</span>' : '') +
             '</span>' +
             '<span class="ps-block-sub">' + psBlockSub(b) + '</span>' +
           '</span>' +
@@ -1250,8 +1491,17 @@ function psRoleBtnHtml(id, role, on) {
 
 function psBlockSub(b) {
   var head = b.enabled ? b.role : '已停用'
+  if (b.slot === 'book') {
+    var book = psBookById(b.ref)
+    return head + ' · 世界书 · ' + (book ? book.entries.length : 0) + ' 条条目'
+  }
   if (b.slot) return head + ' · 由 App 现拼'
   return head + ' · ' + b.content.length + ' 字'
+}
+
+// 世界书那两种跟着世界书页走，与 history / task 那种「预设自带」的占位段不是一回事
+function psBlockTag(b) {
+  return b.slot === 'book' || b.slot === 'world' ? 'BOOK' : 'SLOT'
 }
 
 // 输入时只更新这一段的折叠头，不重渲染整列表（会丢焦点）
@@ -1298,6 +1548,125 @@ function psSetBlockRole(id, role) {
   if (!b) return
   if (PS_ROLES.indexOf(role) === -1) return
   b.role = role
+  psRenderBlocks()
+}
+
+// ===== 长按拖动排序 =====
+// 手指按住一条不动 PS_DRAG_HOLD 毫秒就进拖动态；这中间只要挪超过 PS_DRAG_SLOP，
+// 就当用户是想滚页面，把这次长按整个作废 —— 段落列表很长，滚动比排序常用得多。
+// 拖动中不改 DOM，只用 transform 让位：改 DOM 会让手指底下的东西当场跳走。
+function psPointer(e) {
+  if (e.touches && e.touches.length) return e.touches[0]
+  if (e.changedTouches && e.changedTouches.length) return e.changedTouches[0]
+  return e
+}
+
+function psPressStart(e) {
+  if (_psDrag) return
+  if (e.type === 'mousedown' && e.button !== 0) return
+
+  var head = e.target.closest('[data-bopen]')
+  if (!head) return
+  if (e.target.closest('[data-btoggle]')) return    // 开关自己有事要做
+
+  var p = psPointer(e)
+  var id = head.getAttribute('data-bopen')
+  psClearHold()
+  _psHold = { id: id, x: p.clientX, y: p.clientY, timer: 0 }
+  _psHold.timer = setTimeout(function() {
+    _psHold = null
+    psDragStart(id, p.clientY)
+  }, PS_DRAG_HOLD)
+}
+
+function psPressMove(e) {
+  var p = psPointer(e)
+  if (_psDrag) {
+    // 拖动中吃掉默认行为：不这么做，iOS 会一边拖一边滚，落点当场对不上
+    if (e.cancelable) e.preventDefault()
+    psDragMove(p.clientY)
+    return
+  }
+  if (!_psHold) return
+  if (Math.abs(p.clientX - _psHold.x) < PS_DRAG_SLOP &&
+      Math.abs(p.clientY - _psHold.y) < PS_DRAG_SLOP) return
+  psClearHold()
+}
+
+function psPressEnd() {
+  psClearHold()
+  if (_psDrag) psDragEnd()
+}
+
+function psClearHold() {
+  if (!_psHold) return
+  if (_psHold.timer) clearTimeout(_psHold.timer)
+  _psHold = null
+}
+
+function psDragStart(id, y) {
+  if (!_psDraft || !_psBlocksEl) return
+
+  // 展开着的那一条有好几百像素高，行距一乱落点就算不准了，先整列收起再拖
+  if (_psOpenBlock) { _psOpenBlock = ''; psRenderBlocks() }
+
+  var els = []
+  var all = _psBlocksEl.querySelectorAll('.ps-block')
+  for (var i = 0; i < all.length; i++) els.push(all[i])
+  if (els.length < 2) return
+
+  var el = psByAttr(_psBlocksEl, 'data-block', id)
+  var from = el ? els.indexOf(el) : -1
+  if (from === -1) return
+
+  // 全收起之后每条一样高，一格就是这么多。量不出来（页面还没排版完）就别开拖，
+  // 否则落点要拿 0 去除
+  var step = els[1].offsetTop - els[0].offsetTop
+  if (step <= 0) return
+
+  _psDrag = { el: el, els: els, from: from, to: from, y0: y, step: step }
+  _psBlocksEl.classList.add('is-dragging')
+  el.classList.add('is-drag')
+}
+
+function psDragMove(y) {
+  var d = _psDrag
+  var dy = y - d.y0
+  d.el.style.transform = 'translateY(' + dy + 'px)'
+
+  var to = d.from + Math.round(dy / d.step)
+  if (to < 0) to = 0
+  if (to > d.els.length - 1) to = d.els.length - 1
+  if (to === d.to) return
+  d.to = to
+
+  for (var i = 0; i < d.els.length; i++) {
+    if (i === d.from) continue
+    var shift = 0
+    if (d.from < to && i > d.from && i <= to) shift = -d.step
+    else if (d.from > to && i >= to && i < d.from) shift = d.step
+    d.els[i].style.transform = shift ? 'translateY(' + shift + 'px)' : ''
+  }
+}
+
+function psDragEnd() {
+  var d = _psDrag
+  _psDrag = null
+  _psBlocksEl.classList.remove('is-dragging')
+  for (var i = 0; i < d.els.length; i++) {
+    d.els[i].style.transform = ''
+    d.els[i].classList.remove('is-drag')
+  }
+
+  // 松手之后浏览器还会补一下 click。重画之后那个节点通常已经没了、click 也就不来了，
+  // 所以这个标记只能靠计时器收，不能等下一次点击来清
+  _psDragDone = true
+  setTimeout(function() { _psDragDone = false }, 350)
+
+  if (d.to !== d.from) {
+    var moved = _psDraft.blocks.splice(d.from, 1)[0]
+    _psDraft.blocks.splice(d.to, 0, moved)
+  }
   psRenderBlocks()
 }
 
@@ -1394,8 +1763,9 @@ function psRenderPreview() {
   })
 
   var total = built.system.length + built.user.length
+  // 附图张数也报出来：请求体里真正发出去的东西不止这两块文字
   _psPvStatEl.textContent = built.segs.length + ' 段 · ' + total + ' 字 · 历史 ' +
-                            psRecent(msgs).length + ' 条'
+                            psRecent(msgs).length + ' 条 · 附图 ' + built.shots.length + ' 张'
 
   _psPvSysEl.textContent = built.system || '（这份预设没有任何 system 段落）'
   _psPvUserEl.textContent = built.user
@@ -1489,28 +1859,53 @@ function psCloseLeaveModal() {
   _psLeaveModalEl.hidden = true
 }
 
-// ===== 设为使用中 =====
-// 「用哪一份」是全局状态，不属于草稿：点下去当场生效，不等 DONE。
-// 还没保存过的新预设不能设 —— 那个 id 还不在库里
-function psUseDraft() {
+// ===== 使用位置 =====
+// 「哪个位置用哪一份」是全局状态，不属于草稿：点下去当场生效，不等 DONE。
+// 还没保存过的新预设不能接上去 —— 那个 id 还不在库里
+function psUseDraft(use) {
   if (_psMode !== 'edit') {
-    showToast('先保存这份预设，再设为使用中')
+    showToast('先保存这份预设，再接到使用位置上')
     return
   }
-  var cur = psActivePreset()
+  if (PS_USES.indexOf(use) === -1) return
+  var cur = psActivePreset(use)
   if (cur && cur.id === _psDraft.id) return
-  psSetActive(_psDraft.id)
-  showToast('已设为使用中')
+  psSetActive(use, _psDraft.id)
+  showToast('已接到「' + PS_USE_META[use].name + '」')
 }
 
-function psPaintUseRow() {
-  if (!_psUseValEl || !_psDraft) return
-  var on = _psMode === 'edit' && psActivePreset() && psActivePreset().id === _psDraft.id
-  _psUseValEl.textContent = on ? '使用中' : '未使用'
-  if (on) _psUseValEl.classList.remove('is-empty')
-  else _psUseValEl.classList.add('is-empty')
-  if (on) _psUseRowEl.classList.add('is-on')
-  else _psUseRowEl.classList.remove('is-on')
+// 一个使用位置一行。以后 PS_USES 里多一项，这里自动就多一行
+function psRenderUseRows() {
+  if (!_psUsesEl) return
+  var html = ''
+  for (var i = 0; i < PS_USES.length; i++) {
+    var u = PS_USES[i]
+    html += '<button class="api-row ps-use-row" type="button" data-userow="' + u + '">' +
+              '<span class="api-row-label">' + escapeHtml(PS_USE_META[u].name) + '</span>' +
+              '<span class="api-row-value is-empty">未使用</span>' +
+              '<span class="api-row-chevron"><re-icon icon="chevron-right" size="12"></re-icon></span>' +
+            '</button>'
+  }
+  _psUsesEl.innerHTML = html
+  psPaintUseRows()
+}
+
+function psPaintUseRows() {
+  if (!_psUsesEl || !_psDraft) return
+  for (var i = 0; i < PS_USES.length; i++) {
+    var row = psByAttr(_psUsesEl, 'data-userow', PS_USES[i])
+    if (!row) continue
+    var cur = psActivePreset(PS_USES[i])
+    var on = _psMode === 'edit' && cur && cur.id === _psDraft.id
+    var val = row.querySelector('.api-row-value')
+    if (val) {
+      val.textContent = on ? '使用中' : '未使用'
+      if (on) val.classList.remove('is-empty')
+      else val.classList.add('is-empty')
+    }
+    if (on) row.classList.add('is-on')
+    else row.classList.remove('is-on')
+  }
 }
 
 // ===== DONE 保存 =====
@@ -1542,11 +1937,14 @@ function psSaveDraft() {
   }
 
   _psList = next
-  // 第一份预设自动成为使用中：库里有预设却谁都没在用，会让「魔法棒不出声」变成一桩悬案
-  if (!psFind(_psActive)) {
-    _psActive = saved.id
-    storeSet(PS_KEY_ACTIVE, _psActive)
+  // 位置上空着就让这份顶上：库里有预设却谁都没在用，会让「魔法棒不出声」变成一桩悬案
+  var filled = false
+  for (var u = 0; u < PS_USES.length; u++) {
+    if (psFind(_psUse[PS_USES[u]])) continue
+    _psUse[PS_USES[u]] = saved.id
+    filled = true
   }
+  if (filled) storeSet(PS_KEY_ACTIVE, _psUse)
 
   _psDraft = psNormalizePreset(saved)
   _psMode = 'edit'                   // 新建的这份已经落地，之后再保存就是替换
@@ -1557,6 +1955,12 @@ function psSaveDraft() {
 }
 
 function psDeletePreset() {
+  // 默认提示词删不掉。入口本来就藏着，这里再挡一次
+  if (psIsSeed(_psDraft)) {
+    showToast('默认提示词不能删除')
+    return
+  }
+
   var next = []
   for (var i = 0; i < _psList.length; i++) {
     if (_psList[i].id !== _psDraft.id) next.push(_psList[i])
@@ -1568,11 +1972,15 @@ function psDeletePreset() {
   }
 
   _psList = next
-  // 删掉的正好是使用中的那份：让位给列表里的第一份，不留一个指向空气的 id
-  if (_psActive === _psDraft.id) {
-    _psActive = _psList.length ? _psList[0].id : ''
-    storeSet(PS_KEY_ACTIVE, _psActive)
+  // 删掉的正好是某个位置在用的那份：让位给列表里的第一份，不留一个指向空气的 id
+  var moved = false
+  for (var u = 0; u < PS_USES.length; u++) {
+    if (_psUse[PS_USES[u]] !== _psDraft.id) continue
+    if (_psList.length) _psUse[PS_USES[u]] = _psList[0].id
+    else delete _psUse[PS_USES[u]]
+    moved = true
   }
+  if (moved) storeSet(PS_KEY_ACTIVE, _psUse)
 
   _psClean = psSnapshot(_psDraft)    // 已经删掉了，返回时不该再问「保存修改」
   psRenderList()
@@ -1597,22 +2005,26 @@ function psBackFromDetail() {
 }
 
 // ===== 打开 / 关闭编辑页 =====
-// mode = 'edit' 时 arg 是预设 id；'create' 建空白、'create-seed' 建内置提示词那一份
+// mode = 'edit' 时 arg 是预设 id；'create' 建一份空白的
 function psOpenDetail(mode, arg) {
   if (!_psDetailEl) {
     _psDetailEl = buildPresetDetail()
     if (!_psDetailEl) return
   }
 
-  if (mode === 'create' || mode === 'create-seed') {
+  if (mode === 'create') {
     _psMode = 'create'
-    _psDraft = psNewPreset(mode === 'create-seed')
+    _psDraft = psNewPreset(false)
   } else {
     var p = psFind(arg)
     if (!p) return
     _psMode = 'edit'
     _psDraft = psNormalizePreset(p)   // 副本：表单改的只是它，已保存数据要等 DONE
   }
+
+  // 世界书那几条在这里对上号。必须赶在 psFillDetail() 拍快照之前 ——
+  // 晚一步，一进页面就会被当成「改过了」，返回时白问一次
+  _psDraft.blocks = psSyncedBlocks(_psDraft)
 
   _psOpenBlock = ''
   psCloseCharModal()                  // 上次留下的弹窗不能带进新一次打开
@@ -1634,6 +2046,8 @@ function psOpenDetail(mode, arg) {
 // 关闭 = 丢弃本次草稿：新建的不落地，编辑的不覆盖已保存数据
 function psCloseDetail() {
   if (!_psDetailEl) return
+  psClearHold()                       // 按着不放时被别的路径关掉页面，长按计时器不能留着
+  _psDrag = null
   psCloseCharModal()
   psCloseDelModal()
   psCloseLeaveModal()
@@ -1649,12 +2063,12 @@ function psFillDetail() {
   _psDescEl.value = _psDraft.description
 
   psPaintDetailTitle()
-  psPaintUseRow()
+  psRenderUseRows()
   psRenderBlocks()
 
-  // 还没保存过的草稿没什么可删，删除入口整块收起
+  // 还没保存过的草稿没什么可删；默认提示词则是删不掉的那一份，入口整块收起
   var delSec = _psDetailEl.querySelector('.ps-delete-sec')
-  if (delSec) delSec.hidden = _psMode === 'create'
+  if (delSec) delSec.hidden = _psMode === 'create' || psIsSeed(_psDraft)
 
   _psClean = psSnapshot(_psDraft)     // 从这一刻起才算「改过」
 }
@@ -1667,11 +2081,7 @@ function psPaintDetailTitle() {
 // ===== 打开列表页 =====
 function openPresetPage() {
   if (!_psEl) {
-    _psList = psNormalizeList(storeGet(PS_KEY_LIST, null))
-    _psActive = psStr(storeGet(PS_KEY_ACTIVE, ''))
-    // 第一次进来先把内置提示词那一份铺进去：空列表让人以为这个应用还没做完，
-    // 而这份预设正是《28》那套提示词的落地形态，不该让每个人自己抄一遍
-    if (!_psList.length) psSeedFirstRun()
+    psEnsureLoaded()
     _psEl = buildPresetPage()
     if (!_psEl) return
   }
@@ -1714,9 +2124,9 @@ function psSeedFirstRun() {
   p.createdAt = now
   p.updatedAt = now
   _psList = [p]
-  _psActive = p.id
+  for (var i = 0; i < PS_USES.length; i++) _psUse[PS_USES[i]] = p.id
   psPersistList(_psList)
-  storeSet(PS_KEY_ACTIVE, _psActive)
+  storeSet(PS_KEY_ACTIVE, _psUse)
 }
 
 // ===== 关闭列表页 =====

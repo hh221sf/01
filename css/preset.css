@@ -602,8 +602,8 @@
 /* 提示词正文动辄几千字，输入框给到能一眼看见上下文的高度 */
 .ps-area-lg { min-height: 260px; }
 
-/* 使用中那一行：只有一行，四角都是大圆角，选中态把值提亮一档 */
-.ps-use-row { margin-top: 0; }
+/* 使用位置：一个位置一行，四角都是大圆角，接上的那一行把值提亮一档 */
+.ps-uses .api-row:first-child { margin-top: 0; }
 .ps-use-row.is-on .api-row-value { color: var(--c-text); }
 
 /* ===== 段落手风琴 ===== */
@@ -627,7 +627,9 @@
   border-bottom-right-radius: var(--card-radius);
 }
 
-/* 折叠头里套着开关按钮，本体只能是 div[role=button]，所以 cursor 要自己写 */
+/* 折叠头里套着开关按钮，本体只能是 div[role=button]，所以 cursor 要自己写。
+ * 长按要进拖动，所以这里必须关掉 iOS 的长按选词与放大镜 —— 不关的话按住一秒
+ * 弹出来的是复制菜单，拖动根本轮不到 */
 .ps-block-head {
   display: flex;
   align-items: center;
@@ -637,7 +639,26 @@
   padding: 10px 14px;
   text-align: left;
   cursor: pointer;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
+
+/* ===== 长按拖动 ===== */
+/* 拖动中只用 transform 让位，不动 DOM：改 DOM 会让手指底下的东西当场跳走。
+ * touch-action 对已经开始的手势不生效，真正拦住滚动的是 touchmove 里的 preventDefault()，
+ * 这一行只管下一次手势 */
+.ps-blocks.is-dragging { touch-action: none; }
+.ps-blocks.is-dragging .ps-block { transition: transform 0.18s var(--ease); }
+
+/* 被拖的那一条：抬起来、跟着手指走，所以不能有过渡 */
+.ps-block.is-drag {
+  position: relative;
+  z-index: 2;
+  transition: none;
+  box-shadow: var(--shadow-lg);
+}
+.ps-block.is-drag .ps-block-head { cursor: grabbing; }
 
 /* 停用的那一段压暗，但开关本身保持清晰 */
 .ps-block.is-off .ps-block-no,
@@ -958,6 +979,8 @@
   .ps-switch::after { transition: none; }
   .ps-use::after { transition: none; }
   .ps-block-chevron { transition: none; }
+  /* 让位那一下不做动画，位置照样是对的 */
+  .ps-blocks.is-dragging .ps-block { transition: none; }
   .ps-menu {
     transform: none;
     transition: opacity 0.15s linear;

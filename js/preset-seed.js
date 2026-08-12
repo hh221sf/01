@@ -266,7 +266,7 @@ var AI_MESSAGE_SEMANTICS = [
   '',
   '语音：这段话对方是用语音条说出来的，不是打字打的。你可以自然地反应到"这是条语音"，但别把它当普通文字复述一遍。',
   '',
-  '照片：这是一张真拍下来的照片，而你能看到的只有随消息附带的那段中文画面描述。就按描述里写的东西参与对话，不要臆造描述之外的画面细节，也不要假装看见了描述里没有的人和事。',
+  '照片：分两种。标着"[照片｜原图见本轮附图]"的，原图就附在本轮最后，你能直接看见那张图——按你在图上真正看到的东西说话，描述只是补充，图和描述对不上时以图为准。只标"[照片]"的没有附图，你能看到的只有那段中文画面描述，就按描述里写的东西参与对话，不要臆造描述之外的画面细节，也不要假装看见了描述里没有的人和事。',
   '',
   '位置：对方把自己此刻在的地方告诉了你，可能还附了一行详细地址。你只知道这一个地点，不知道他接下来去哪、待多久、跟谁在一起。位置里没写的，都不是已知事实。',
   '',
@@ -302,6 +302,7 @@ var AI_TASK_OPENER = [
 // ===== 默认预设的段落表 =====
 // 顺序即 28 号文档 §2 的表格顺序：规则在前、材料在后、任务收尾。
 // slot 段的正文不在这里 —— 它们由 App 每次请求现拼，见 preset.js 的 psSlotText()。
+// 世界书那几条也不在这里：它们跟着世界书页走，建一本就自动多一条，见 preset.js 的 psSyncedBlocks()。
 // 每次调用都返回新数组：预设之间不能共用同一批对象，否则改 A 会连着改 B。
 function psSeedBlocks() {
   return [
@@ -313,16 +314,15 @@ function psSeedBlocks() {
     psSeedText('care', '日常关心规则', AI_ROUTINE_CARE),
     psSeedText('semantics', '消息类型语义', AI_MESSAGE_SEMANTICS),
     psSeedText('time', '现实时间感知', AI_TIME),
-    psSeedSlot('world', 'world', '世界书', 'system'),
     psSeedSlot('history', 'history', '最近对话', 'system'),
     psSeedSlot('task', 'task', '本次生成任务', 'user')
   ]
 }
 
 function psSeedText(key, name, content) {
-  return { id: 'p-' + key, slot: '', name: name, role: 'system', content: content, enabled: true }
+  return { id: 'p-' + key, slot: '', ref: '', name: name, role: 'system', content: content, enabled: true }
 }
 
 function psSeedSlot(key, slot, name, role) {
-  return { id: 'p-' + key, slot: slot, name: name, role: role, content: '', enabled: true }
+  return { id: 'p-' + key, slot: slot, ref: '', name: name, role: role, content: '', enabled: true }
 }
