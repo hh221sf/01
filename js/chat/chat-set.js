@@ -2,20 +2,13 @@
 // 详情参考 PROMPT/31_聊天设置页.md
 // 本期只有 UI：每一行都不读也不写任何存储，点了只弹「功能开发中」横幅。
 // 唯一有反馈的是「主动回复」那颗开关，它只在本次会话内翻面，退出即回到关。
+// 「基础」「美化」两类各是一块面板，能来回切；「行为」「记忆」还没建面板。
 
 var CS_TODO_SUFFIX = '功能开发中'
 
-// 四类。lock 的三类本期点不动，只弹横幅
-var CS_TABS = [
-  { id: 'basic',  name: '基础', lock: false },
-  { id: 'skin',   name: '美化', lock: true },
-  { id: 'act',    name: '行为', lock: true },
-  { id: 'memory', name: '记忆', lock: true }
-]
-
 // 「基础」这一类的全部内容。kind 只有两种：
 // go —— 一整行是按钮，右端箭头；switch —— 整行点不动，右端一颗开关
-var CS_GROUPS = [
+var CS_BASIC_GROUPS = [
   {
     label: 'Profile',
     rows: [
@@ -26,26 +19,26 @@ var CS_GROUPS = [
   {
     label: 'Session',
     rows: [
-      { kind: 'go', icon: 'globe', name: '时区设置',
-        desc: '角色此刻是几点，按这个时区算', value: '跟随系统' },
+      { kind: 'go', icon: 'clock', name: '时区设置',
+        desc: '角色和用户所在的时区设置' },
       { kind: 'switch', icon: 'chat-round-dots', name: '主动回复',
-        desc: '你没说话时，角色自己找你' }
+        desc: '角色自动回复信息，主动发送信息' }
     ]
   },
   {
     label: 'Library',
     rows: [
-      { kind: 'go', icon: 'sticker-smile', name: '挂载表情包库',
-        desc: '角色能发哪些表情', value: '未挂载' },
-      { kind: 'go', icon: 'notebook2', name: '挂载局部世界书',
-        desc: '只在这条会话里生效的设定', value: '未挂载' }
+      { kind: 'go', icon: 'file-smile', name: '挂载表情包库',
+        desc: '角色可以使用的表情类别' },
+      { kind: 'go', icon: 'notebook2', name: '挂载局部世界设定',
+        desc: '只在这条会话生效' }
     ]
   },
   {
     label: 'Voice',
     rows: [
-      { kind: 'go', icon: 'soundwave', name: 'MINIMAX 语音克隆',
-        desc: '给角色配一把声音，语音条按它读', value: '未配置' }
+      { kind: 'go', icon: 'headphones-sound', name: 'MINIMAX 语音克隆',
+        desc: '角色配置专属声音' }
     ]
   },
   {
@@ -56,15 +49,55 @@ var CS_GROUPS = [
   }
 ]
 
+// 「美化」这一类。行的写法与「基础」完全一样，六行也全是壳
+var CS_SKIN_GROUPS = [
+  {
+    label: 'Canvas',
+    rows: [
+      { kind: 'go', icon: 'camera', name: '头像显示',
+        desc: '头像形状、是否显示、显示位置' },
+      { kind: 'go', icon: 'wallpaper', name: '聊天背景',
+        desc: '会话背景图与蒙版浓度' }
+    ]
+  },
+  {
+    label: 'Bubble',
+    rows: [
+      { kind: 'go', icon: 'chat-round-line', name: '气泡显示',
+        desc: '气泡底色、圆角、字号' },
+      { kind: 'go', icon: 'chat-round-video', name: '时间显示',
+        desc: '时间戳格式与显示频率' },
+      { kind: 'go', icon: 'chat-round-check', name: '已读显示',
+        desc: '已读回执与送达状态' }
+    ]
+  },
+  {
+    label: 'Advanced',
+    rows: [
+      { kind: 'go', icon: 'code-file', name: '自定义 CSS',
+        desc: '为这条会话单独写一段样式' }
+    ]
+  }
+]
+
+// 四类。没有 groups 的两类本期点不动，只弹横幅
+var CS_TABS = [
+  { id: 'basic',  name: '基础', groups: CS_BASIC_GROUPS },
+  { id: 'skin',   name: '美化', groups: CS_SKIN_GROUPS },
+  { id: 'act',    name: '行为' },
+  { id: 'memory', name: '记忆' }
+]
+
 var CS_NOTE = '本页只有界面，各项设置暂未接通'
 
 var _csEl = null
 var _csBodyEl = null
-var _csCoverEl = null
 var _csAvatarEl = null
 var _csNameEl = null
-var _csSubEl = null
 var _csBarNameEl = null
+var _csTabsEl = null
+var _csTabBtns = []
+var _csPanelEls = {}   // 只有带 groups 的那几类有面板
 
 // ===== 建页面「只跑一次」=====
 function buildChatSetPage() {
@@ -82,11 +115,15 @@ function buildChatSetPage() {
   app.appendChild(el)
 
   _csBodyEl = el.querySelector('.ct-body')
-  _csCoverEl = el.querySelector('.cs-cover-img')
   _csAvatarEl = el.querySelector('.cs-avatar img')
   _csNameEl = el.querySelector('.cs-name')
-  _csSubEl = el.querySelector('.cs-sub')
   _csBarNameEl = el.querySelector('.cs-bar-name')
+  _csTabsEl = el.querySelector('.cs-tabs')
+  _csTabBtns = el.querySelectorAll('.cs-tabs .api-tab')
+  for (var i = 0; i < CS_TABS.length; i++) {
+    if (!CS_TABS[i].groups) continue
+    _csPanelEls[CS_TABS[i].id] = el.querySelector('[data-cspanel="' + CS_TABS[i].id + '"]')
+  }
 
   el.querySelector('.cs-back').addEventListener('click', closeChatSetPage)
   el.addEventListener('click', csTap)
@@ -102,19 +139,15 @@ function csPageHtml() {
          '</button>' +
 
          '<div class="ct-body scroll-area">' +
-           '<div class="cs-cover">' +
-             '<img class="cs-cover-img" src="' + AVATAR_FALLBACK + '" alt="">' +
-             '<span class="cs-cover-mask" aria-hidden="true"></span>' +
-           '</div>' +
+           '<div class="cs-cover" aria-hidden="true"></div>' +
 
            '<div class="cs-id">' +
              '<span class="cs-avatar"><img src="' + AVATAR_FALLBACK + '" alt=""></span>' +
              '<div class="cs-name"></div>' +
-             '<div class="cs-sub"></div>' +
            '</div>' +
 
            csTabsHtml() +
-           csGroupsHtml() +
+           csPanelsHtml() +
 
            '<div class="cs-note">' + escapeHtml(CS_NOTE) + '</div>' +
          '</div>'
@@ -128,19 +161,35 @@ function csTabsHtml() {
   for (var i = 0; i < CS_TABS.length; i++) {
     var t = CS_TABS[i]
     html += '<button class="api-tab' + (i === 0 ? ' is-active' : '') +
-                  (t.lock ? ' is-lock' : '') + '" type="button" role="tab"' +
+                  (t.groups ? '' : ' is-lock') + '" type="button" role="tab"' +
                   ' aria-selected="' + (i === 0 ? 'true' : 'false') + '"' +
-                  ' data-act="cs-tab" data-tab="' + escapeHtml(t.name) + '">' +
+                  ' data-act="cs-tab" data-tab="' + escapeHtml(t.id) + '">' +
               escapeHtml(t.name) +
             '</button>'
   }
   return html + '</div>'
 }
 
-function csGroupsHtml() {
+// 没做的两类不建面板：面板是空的也占着一次遍历，切换时还得多判一次有没有内容
+function csPanelsHtml() {
   var html = ''
-  for (var i = 0; i < CS_GROUPS.length; i++) {
-    var g = CS_GROUPS[i]
+  var first = true                     // 摊开的是排在最前的那块面板，不一定是 CS_TABS[0]
+  for (var i = 0; i < CS_TABS.length; i++) {
+    var t = CS_TABS[i]
+    if (!t.groups) continue
+    html += '<section class="api-panel cs-panel' + (first ? ' is-active' : '') + '"' +
+              ' data-cspanel="' + escapeHtml(t.id) + '" role="tabpanel">' +
+              csGroupsHtml(t.groups) +
+            '</section>'
+    first = false
+  }
+  return html
+}
+
+function csGroupsHtml(groups) {
+  var html = ''
+  for (var i = 0; i < groups.length; i++) {
+    var g = groups[i]
     html += '<div class="api-section-label">' + escapeHtml(g.label) + '</div>' +
             '<div class="cs-list">' + csRowsHtml(g.rows) + '</div>'
   }
@@ -167,10 +216,7 @@ function csRowsHtml(rows) {
               (sw
                 ? '<button class="img-switch" type="button" data-act="cs-switch"' +
                   ' aria-pressed="false" aria-label="' + escapeHtml(r.name) + '"></button>'
-                : (r.value
-                    ? '<span class="cs-row-value is-empty">' + escapeHtml(r.value) + '</span>'
-                    : '') +
-                  '<span class="cs-row-go"><re-icon icon="chevron-right" size="16"></re-icon></span>') +
+                : '<span class="cs-row-go"><re-icon icon="angle-right" size="16"></re-icon></span>') +
 
             (sw ? '</div>' : '</button>')
   }
@@ -188,10 +234,53 @@ function csTap(e) {
   if (name === 'cs-todo') { showToast(act.getAttribute('data-name') + CS_TODO_SUFFIX); return }
 }
 
-// 「基础」已经是选中的那一格，点它不做任何事；其余三格只报开发中，滑块不动
+// 没建面板的两格只报开发中，滑块不动 —— 滑块动了就等于在说那一格已经能进去了
 function csTapTab(btn) {
   if (btn.classList.contains('is-active')) return
-  showToast(btn.getAttribute('data-tab') + CS_TODO_SUFFIX)
+
+  var tab = csFindTab(btn.getAttribute('data-tab'))
+  if (!tab) return
+  if (!tab.groups) { showToast(tab.name + CS_TODO_SUFFIX); return }
+  csSelectTab(tab.id)
+}
+
+// 排在最前、且建了面板的那一类：进页面默认停在这里
+function csFirstTabId() {
+  for (var i = 0; i < CS_TABS.length; i++) {
+    if (CS_TABS[i].groups) return CS_TABS[i].id
+  }
+  return ''
+}
+
+function csFindTab(id) {
+  for (var i = 0; i < CS_TABS.length; i++) {
+    if (CS_TABS[i].id === id) return CS_TABS[i]
+  }
+  return null
+}
+
+function csSelectTab(id) {
+  var idx = -1
+  for (var i = 0; i < CS_TABS.length; i++) {
+    if (CS_TABS[i].id === id) { idx = i; break }
+  }
+  if (idx < 0 || !CS_TABS[idx].groups) return
+
+  for (var t = 0; t < _csTabBtns.length; t++) {
+    var on = _csTabBtns[t].getAttribute('data-tab') === id
+    _csTabBtns[t].classList[on ? 'add' : 'remove']('is-active')
+    _csTabBtns[t].setAttribute('aria-selected', on ? 'true' : 'false')
+  }
+  for (var k in _csPanelEls) {
+    if (!Object.prototype.hasOwnProperty.call(_csPanelEls, k)) continue
+    if (!_csPanelEls[k]) continue
+    _csPanelEls[k].classList[k === id ? 'add' : 'remove']('is-active')
+  }
+  _csTabsEl.style.setProperty('--api-tab-i', idx)
+
+  // 两类的行数不一样：换过去之后页面可能变矮，浏览器会自己夹住 scrollTop
+  // 但不补 scroll 事件，顶栏的淡入状态只能手动跟一次
+  csPaintStuck()
 }
 
 function csToggleSwitch(btn) {
@@ -223,6 +312,7 @@ function openChatSetPage(contactId) {
   // 每次打开都重填。此时页面还在屏幕外，看不到重填的过程
   csPaint(ctFace(c))
   csResetSwitches()
+  csSelectTab(csFirstTabId())  // 换一个人打开时不能还停在上一个人翻到的那一类
   _csBodyEl.scrollTop = 0
   _csEl.classList.remove('is-stuck')   // scroll 事件不会为「归零」补一次，只能手动跟上
 
@@ -240,13 +330,11 @@ function closeChatSetPage() {
   _csEl.setAttribute('aria-hidden', 'true')
 }
 
-// 封面与头像是同一张图：本期还没有「会话封面」这份数据，见 PROMPT/31 §3
+// 封面是一块纯色，没有要填的内容，见 PROMPT/31 §3
 function csPaint(face) {
-  _csCoverEl.src = face.avatar
   _csAvatarEl.src = face.avatar
   _csNameEl.textContent = face.name
   _csBarNameEl.textContent = face.name
-  _csSubEl.textContent = face.chatId ? face.chatId + ' · ' + face.group : face.group
 }
 
 // 开关不落库，换一个人打开时不能还留着上一个人的样子

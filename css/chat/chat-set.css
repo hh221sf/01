@@ -1,7 +1,8 @@
 /* ===== 聊天设置页 ===== */
 /* 设计与理由见 PROMPT/31_聊天设置页.md
- * 页壳借 .ct-page 的变量、底色与滑入，分段卡槽借 setting-api.css 的 .api-tabs，
- * 分组小标题借 .api-section-label，开关借 .img-switch，本文件只写自己的部分。
+ * 页壳借 .ct-page 的变量、底色与滑入，分段卡槽与面板借 setting-api.css 的
+ * .api-tabs / .api-panel，分组小标题借 .api-section-label，开关借 .img-switch，
+ * 本文件只写自己的部分。
  * 本文件禁止出现 backdrop-filter 和 will-change，滑入只动 transform。
  * 颜色一律取 base.css 已有变量，本页不写十六进制。 */
 .cs-page {
@@ -19,35 +20,12 @@
 }
 
 /* ===== 封面 ===== */
-/* 满幅出血：左右各吃掉 .ct-body 的 20px 内边距，顶上连状态栏一起盖住 */
+/* 一块纯色：满幅出血，左右各吃掉 .ct-body 的 20px 内边距，顶上连状态栏一起盖住。
+ * 比页面底 --c-bg 深一档，头像那圈底色边压上去才切得出形 */
 .cs-cover {
-  position: relative;
   margin: 0 -20px;
   height: calc(var(--cs-cover-h) + var(--sat));
-  overflow: hidden;
-  background: var(--c-surface-2);   /* 头像没加载出来时不留一块白洞 */
-}
-
-/* 本期还没有「会话封面」这份数据，先拿角色头像模糊了顶上。
- * scale 是必须的：blur 会把图的四条边糊出半透明，不放大就露出底色边框 */
-.cs-cover-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  filter: blur(20px) saturate(0.85);
-  transform: scale(1.35);
-}
-
-/* 顶上压一层黑纱，返回键才不会撞上浅色封面。
- * 不写到 --c-* 变量里：这层要盖的是照片不是页面底色，两个主题都得压暗 */
-.cs-cover-mask {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    to bottom,
-    rgba(0, 0, 0, 0.32) 0%,
-    rgba(0, 0, 0, 0) 46%
-  );
+  background: var(--c-surface);
 }
 
 /* ===== 顶栏与返回键 ===== */
@@ -90,6 +68,7 @@
   text-overflow: ellipsis;
 }
 
+/* 封面与顶栏底下都要认得出：取比两者都深一档的灰，不跟着 is-stuck 换色 */
 .cs-back {
   position: absolute;
   z-index: 4;                      /* 顶栏浮出来之后要压在它上面 */
@@ -101,24 +80,14 @@
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  /* 压在照片上，两个主题都得靠自己的底色顶起对比，不能取页面变量 */
-  background: rgba(0, 0, 0, 0.32);
-  color: rgba(255, 255, 255, 0.94);   /* reicon 内部用 currentColor */
-  transition: transform 0.15s var(--ease),
-              background var(--dur) var(--ease),
-              color var(--dur) var(--ease);
+  background: var(--c-surface-2);
+  color: var(--c-text);            /* reicon 内部用 currentColor */
+  transition: transform 0.15s var(--ease), background var(--dur) var(--ease);
 }
 .cs-back:active {
   transform: scale(0.88);
-  background: rgba(0, 0, 0, 0.46);
+  background: var(--c-surface-3);
 }
-
-/* 落到顶栏上之后不再压着照片，换回其余页面那颗灰底圆钮 */
-.cs-page.is-stuck .cs-back {
-  background: var(--ct-fill);
-  color: var(--c-text);
-}
-.cs-page.is-stuck .cs-back:active { background: var(--ct-fill-press); }
 
 /* ===== 名片：头像骑在封面下沿 ===== */
 .cs-id {
@@ -155,16 +124,6 @@
   text-overflow: ellipsis;
 }
 
-.cs-sub {
-  margin-top: 5px;
-  font-size: var(--row-value-size);
-  line-height: 1.3;
-  color: var(--c-sub);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* ===== 四类分段卡槽 ===== */
 /* 卡槽底色跟着本页的浅灰走：setting-api.css 给的 --c-surface-2 是灰底页上的灰，
  * 搬到白底页上会显得脏 */
@@ -173,7 +132,7 @@
   background: var(--ct-fill);
 }
 
-/* 三类还没做：压暗一档，与「能点但没选中」区分开 */
+/* 还没建面板的两类：压暗一档，与「能点但没选中」区分开 */
 .cs-tabs .api-tab.is-lock { opacity: 0.5; }
 
 /* ===== 设置行 ===== */
@@ -245,18 +204,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
-.cs-row-value {
-  flex: none;
-  max-width: 96px;
-  font-size: var(--row-value-size);
-  line-height: 1.3;
-  color: var(--c-sub);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.cs-row-value.is-empty { color: var(--c-hint); }
 
 .cs-row-go {
   flex: none;
