@@ -69,6 +69,7 @@ var _btModalPreviewEl = null
 var _btModalLabelEl = null
 var _btNameInputEl = null
 var _btSwatchEls = []
+var _btPickEls = []              // 三组色块末尾那三颗取色器
 var _btColorTipEl = null
 var _btIconFileEl = null
 var _btEditingId = ''            // 弹窗正在编辑哪个应用，关掉时清空
@@ -182,9 +183,15 @@ function buildBeautyPage() {
   _btTabBtns = []
   for (var t = 0; t < tabBtns.length; t++) _btTabBtns.push(tabBtns[t])
 
-  var swatches = el.querySelectorAll('.bt-sw')
+  // 只收预设色块：取色器那一颗也是 .bt-sw，但它没有 data-btval，
+  // 混进来的话 btSyncEditor() 会把它当成「默认」那一格点亮
+  var swatches = el.querySelectorAll('.bt-sw[data-btfield]')
   _btSwatchEls = []
   for (var s = 0; s < swatches.length; s++) _btSwatchEls.push(swatches[s])
+
+  var picks = el.querySelectorAll('.bt-sw-pick')
+  _btPickEls = []
+  for (var q = 0; q < picks.length; q++) _btPickEls.push(picks[q])
 
   for (var p = 0; p < BEAUTY_TABS.length; p++) {
     _btPanelEls[BEAUTY_TABS[p].id] = el.querySelector('[data-btpanel="' + BEAUTY_TABS[p].id + '"]')
@@ -225,8 +232,10 @@ function btPanelHtml(tab, active) {
          '</section>'
 }
 
-// 一组色块 = 一颗「默认」+ BEAUTY_SWATCHES。field 就是皮肤上的字段名
-function btSwatchesHtml(field) {
+// 一组色块 = 一颗「默认」+ BEAUTY_SWATCHES + 末尾一颗取色器。field 就是皮肤上的字段名。
+// 取色器的钩子另起一套（data-btpick / data-btpickfield）：与色块共用 data-btfield 的话，
+// 点它会被那条委托当成「选了一格没有 data-btval 的色块」，等于把颜色清掉
+function btSwatchesHtml(field, label) {
   var html = '<button class="bt-sw bt-sw-default" type="button" data-btfield="' + field + '"' +
                ' data-btval="" aria-label="默认颜色">' +
                '<re-icon icon="refresh" size="12"></re-icon>' +
@@ -236,7 +245,17 @@ function btSwatchesHtml(field) {
               ' data-btval="' + BEAUTY_SWATCHES[i] + '"' +
               ' style="--sw: ' + BEAUTY_SWATCHES[i] + '" aria-label="' + BEAUTY_SWATCHES[i] + '"></button>'
   }
-  return '<div class="bt-swatches">' + html + '</div>'
+
+  // input 铺满整颗且透明，点哪儿都是它 —— 自己去调 input.click()
+  // 在 iOS 上打不开系统调色盘
+  return '<div class="bt-swatches">' + html +
+           '<label class="bt-sw bt-sw-pick" data-btpick="' + field + '">' +
+             '<re-icon icon="bucket" size="12"></re-icon>' +
+             // 类名不能叫 bt-pick：那是壁纸那颗「更换壁纸」按钮，
+             // _btPickBtnEl 靠 querySelector('.bt-pick') 认它
+             '<input class="bt-cpick" type="color" data-btpickfield="' + field + '"' +
+               ' aria-label="' + escapeHtml(label) + '自定义"></label>' +
+         '</div>'
 }
 
 function btIconModalHtml() {
@@ -266,7 +285,7 @@ function btIconModalHtml() {
 
                '<div class="api-field">' +
                  '<span class="api-field-label">图标颜色</span>' +
-                 btSwatchesHtml('color') +
+                 btSwatchesHtml('color', '图标颜色') +
                  '<div class="bt-color-tip" hidden>已换成图片，颜色只对原图标生效。</div>' +
                '</div>' +
 
@@ -276,12 +295,12 @@ function btIconModalHtml() {
                    '<span class="api-field-label">图标底色</span>' +
                    '<span class="bt-field-note">纯色模式生效</span>' +
                  '</div>' +
-                 btSwatchesHtml('bg') +
+                 btSwatchesHtml('bg', '图标底色') +
                '</div>' +
 
                '<div class="api-field">' +
                  '<span class="api-field-label">文字颜色</span>' +
-                 btSwatchesHtml('text') +
+                 btSwatchesHtml('text', '文字颜色') +
                '</div>' +
 
                '<div class="api-btn-row bt-img-row">' +
@@ -347,6 +366,15 @@ function btBindEvents(el) {
     })
   }
   if (_btIconFileEl) _btIconFileEl.addEventListener('change', btReadIconFile)
+
+  // 取色器走 input 事件，不能挂在上面那条 click 委托上：
+  // 在系统调色盘里选色时 click 一次都不发
+  var cpicks = el.querySelectorAll('.bt-cpick')
+  for (var c = 0; c < cpicks.length; c++) {
+    cpicks[c].addEventListener('input', function() {
+      btSetIconField(this.getAttribute('data-btpickfield'), this.value)
+    })
+  }
 
   if (_btNameInputEl) {
     // 即时生效 + 即时落盘，本弹窗没有「保存」按钮
@@ -677,6 +705,19 @@ function btSyncEditor() {
     _btSwatchEls[i].classList[on ? 'add' : 'remove']('is-on')
   }
 
+  // 取色器那一颗顶着当前色：六档灰里没有这一档时，亮的就是它
+  for (var p = 0; p < _btPickEls.length; p++) {
+    var v = skin[_btPickEls[p].getAttribute('data-btpick')] || ''
+    var own = v && !btIsSwatch(v)
+    _btPickEls[p].classList[own ? 'add' : 'remove']('is-on')
+    // 空着时把 --sw 摘掉，让 .bt-sw 自己的兜底底色接手
+    if (own) _btPickEls[p].style.setProperty('--sw', v)
+    else _btPickEls[p].style.removeProperty('--sw')
+
+    var input = _btPickEls[p].querySelector('.bt-cpick')
+    if (input) input.value = v || '#888888'   // type=color 不接受空串，给个中性起点
+  }
+
   if (_btColorTipEl) _btColorTipEl.hidden = !hasImg
 }
 
@@ -696,12 +737,33 @@ function btSetIconName(value) {
   btAfterIconChange()
 }
 
-// field 取 color「字形色」/ bg「底色」/ text「文字色」，三组色块共用
+// 只认六位十六进制。色块给的本来就合规，取色器进来的这一串则要自己把关：
+// 它最后会拼进 btChipHtml() 的 style 属性里，escapeHtml() 拦不住
+// `red;background:url(...)` 这种
+function btHex(v) {
+  if (typeof v !== 'string') return ''
+  var t = v.trim().toLowerCase()
+  return /^#[0-9a-f]{6}$/.test(t) ? t : ''
+}
+
+function btIsSwatch(v) {
+  var t = btHex(v)
+  for (var i = 0; i < BEAUTY_SWATCHES.length; i++) {
+    if (BEAUTY_SWATCHES[i].toLowerCase() === t) return true
+  }
+  return false
+}
+
+// field 取 color「字形色」/ bg「底色」/ text「文字色」，三组色块与三颗取色器共用
 function btSetIconField(field, value) {
   if (!_btEditingId || !field) return
   var skin = btSkinOf(_btEditingId)
-  if (value) skin[field] = value
-  else delete skin[field]       // 空值就是「默认」那一格
+  var hex = btHex(value)
+  // 「默认」那一格递的是空串，与「递了个不合规的色号」要分开：
+  // 后者什么都不该动，不然一次误值就把用户挑好的颜色清了
+  if (hex) skin[field] = hex
+  else if (!value) delete skin[field]
+  else return
   btAfterIconChange()
 }
 
@@ -779,9 +841,10 @@ storeReady(function() {
     var s = saved[id] || {}
     _btIcons[id] = { }
     if (s.name) _btIcons[id].name = String(s.name).slice(0, BEAUTY_NAME_MAX)
-    if (s.color) _btIcons[id].color = String(s.color)
-    if (s.bg) _btIcons[id].bg = String(s.bg)
-    if (s.text) _btIcons[id].text = String(s.text)
+    // 三个颜色过一遍 btHex()：存里那份可能是手改的，不合规的当没设过
+    if (btHex(s.color)) _btIcons[id].color = btHex(s.color)
+    if (btHex(s.bg)) _btIcons[id].bg = btHex(s.bg)
+    if (btHex(s.text)) _btIcons[id].text = btHex(s.text)
     if (s.img) {
       _btIcons[id].img = 1
       btLoadIconImage(id)
