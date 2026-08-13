@@ -14,6 +14,10 @@
 var CV_SLIDE = 300               // 必须与 css/chat/chat-room.css .cv-page 的 transition 一致
 var CV_MSG_KEY = 'chat.messages'
 
+// 一组最多跨这么久：拿本组第一条的时刻当锚，超出就另起一组。
+// 拿相邻两条的间隔当口径的话，一直隔九分钟发能把一组拖到无限长
+var CV_GROUP_MS = 10 * 60 * 1000
+
 var CV_ONLINE = 'Online'
 var CV_PLACEHOLDER = 'Message...'
 var CV_EMPTY = '暂无历史消息'
@@ -571,6 +575,12 @@ function cvClock(ts) {
 function cvDayKey(ts) {
   var d = new Date(ts)
   return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate()
+}
+
+// 时刻缺了就当没隔开：算出 NaN 会把每条都判成新组，整份列表全散开
+function cvFar(ts, from) {
+  if (!isFinite(ts) || !isFinite(from)) return false
+  return ts - from > CV_GROUP_MS
 }
 
 function cvDayText(ts) {
@@ -1410,6 +1420,7 @@ function cvRenderList(face) {
 function cvListHtml(list, taFace, meFace, skin, withDay) {
   var html = ''
   var day = ''
+  var anchor = 0                   // 本组第一条的时刻，断组只跟它比，不跟上一条比
 
   for (var i = 0; i < list.length; i++) {
     var m = list[i]
@@ -1425,9 +1436,13 @@ function cvListHtml(list, taFace, meFace, skin, withDay) {
     var prev = i > 0 ? list[i - 1] : null
     var next = i + 1 < list.length ? list[i + 1] : null
     var solo = m.rc === true
-    var first = newDay || solo || !prev || prev.me !== m.me || prev.rc === true
+    // 离本组开头超过 CV_GROUP_MS 也断：同一人连着发也会分段，
+    // 上一段末尾那条的时刻就此留在页面上。同一天不重出居中日期 —— 那条只按天插
+    var first = newDay || solo || !prev || prev.me !== m.me || prev.rc === true ||
+                cvFar(m.at, anchor)
+    if (first) anchor = m.at
     var last = solo || !next || next.me !== m.me || next.rc === true ||
-               cvDayKey(next.at) !== key
+               cvDayKey(next.at) !== key || cvFar(next.at, anchor)
 
     var side = m.me ? skin.me : skin.ta
     var src = m.me ? meFace : taFace

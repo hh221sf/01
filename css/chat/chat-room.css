@@ -215,7 +215,6 @@
   text-align: center;
   font-size: var(--label-size);
   font-weight: var(--label-weight);
-  letter-spacing: 0.12em;
   color: var(--c-hint);
 }
 .cv-day:first-child { margin-top: 0; }
@@ -259,6 +258,11 @@
   --cv-gap-out: 14px;
   --cv-pad-v: 6px;
   --cv-pad-h: 12px;
+
+  /* 时间戳占的那一截。行高必须钉死：走 normal 的话
+   * 「消息结尾显示」那条偏移就没有确定的数。14px = 10px 字号下 normal 的实测值 */
+  --cv-meta-h: 14px;
+  --cv-meta-gap: 5px;
 }
 
 .cv-face {
@@ -290,6 +294,14 @@
 /* 「消息结尾显示」：头像落在一组的最后一条上，就得沉到底，
  * 顶着上沿的话与「消息开头显示」看不出分别 */
 .cv-row.is-fend .cv-face { align-self: flex-end; }
+
+/* 沉到的是气泡下沿，不是时间戳下沿：把时间戳那一截让回去。
+ * .cv-col 得跟着沉底 —— 头像比气泡高时行是被头像撑起来的，
+ * 气泡还顶在行首的话两者又错开了 */
+.cv-row.is-fend.is-last .cv-face {
+  margin-bottom: calc(var(--cv-meta-h) + var(--cv-meta-gap));
+}
+.cv-row.is-fend.is-last .cv-col { align-self: flex-end; }
 
 /* 「消息上方 / 下方显示」：头像自成一行，气泡那一列不再留头像位，整列贴边起排。
  * 对侧的空余仍归 .cv-col 的 max-width 管，本节不动它 */
@@ -367,7 +379,8 @@
 /* 时间只挂在一组的最后一条下面，一组一个就够 */
 .cv-meta {
   display: block;
-  margin-top: 5px;
+  margin-top: var(--cv-meta-gap);
+  line-height: var(--cv-meta-h);
   padding: 0 4px;
   font-size: var(--label-size);
   color: var(--c-hint);
