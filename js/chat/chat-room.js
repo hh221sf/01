@@ -212,6 +212,7 @@ var _cvTrOn = {}
 var _cvEl = null
 var _cvHeaderEl = null
 var _cvBodyEl = null
+var _cvWallEl = null
 var _cvListEl = null
 var _cvEmptyEl = null
 var _cvNameEl = null
@@ -624,9 +625,17 @@ function buildChatRoomPage() {
       '<button class="cv-pick-text cv-pick-all" type="button" data-act="pick-all">全选</button>' +
     '</div>' +
 
-    '<div class="cv-body scroll-area">' +
-      '<div class="cv-list"></div>' +
-      '<div class="cv-empty" hidden></div>' +
+    // 背景层与消息区裹在一起：外壳只是给绝对定位的背景一个框，
+    // 顶栏与输入栏在框外，图铺不到它们身上（《33》§2）
+    '<div class="cv-main">' +
+      '<div class="cv-wall" aria-hidden="true" hidden>' +
+        '<div class="cv-wall-img"></div>' +
+        '<div class="cv-wall-dim"></div>' +
+      '</div>' +
+      '<div class="cv-body scroll-area">' +
+        '<div class="cv-list"></div>' +
+        '<div class="cv-empty" hidden></div>' +
+      '</div>' +
     '</div>' +
 
     // 引用条贴在底栏上沿，与底栏是一体的两条：正在引用谁、引的是哪一句，右端一颗撤销键。
@@ -695,6 +704,7 @@ function buildChatRoomPage() {
   // 缓存节点引用，之后不再查 DOM
   _cvHeaderEl = el.querySelector('.cv-header')
   _cvBodyEl = el.querySelector('.cv-body')
+  _cvWallEl = el.querySelector('.cv-wall')
   _cvListEl = el.querySelector('.cv-list')
   _cvEmptyEl = el.querySelector('.cv-empty')
   _cvNameEl = el.querySelector('.cv-peer-name')
@@ -1387,7 +1397,17 @@ function cvRenderList(face) {
   }
   _cvEmptyEl.hidden = true
 
-  var mine = ctMyAvatar()
+  var skin = csaSides(_cvId)
+  _cvListEl.setAttribute('style', cvFaceVarStyle(skin))
+  _cvListEl.innerHTML = cvListHtml(list, face.avatar, ctMyAvatar(), skin, true)
+  cvPhotoFill(_cvListEl)           // 照片的图不在 HTML 里，画完再异步填
+  if (_cvPicking) cvPaintPick()    // 行元素是新的，勾选状态得重新贴回去
+}
+
+// 一份消息拼成的行 html。会话页与「头像显示」页的预览共用这一份 ——
+// 分组、头像落在哪一条，两处各写一套就一定会走形。
+// withDay = false 时只是不插分隔线，断组规则照旧
+function cvListHtml(list, taFace, meFace, skin, withDay) {
   var html = ''
   var day = ''
 
@@ -1396,7 +1416,7 @@ function cvRenderList(face) {
     var key = cvDayKey(m.at)
     var newDay = key !== day
     if (newDay) {
-      html += '<div class="cv-day">' + escapeHtml(cvDayText(m.at)) + '</div>'
+      if (withDay) html += '<div class="cv-day">' + escapeHtml(cvDayText(m.at)) + '</div>'
       day = key
     }
 
@@ -1409,22 +1429,99 @@ function cvRenderList(face) {
     var last = solo || !next || next.me !== m.me || next.rc === true ||
                cvDayKey(next.at) !== key
 
-    html += cvRowHtml(m, first, last, m.me ? mine : face.avatar)
-  }
+    var side = m.me ? skin.me : skin.ta
+    var src = m.me ? meFace : taFace
+    // 上 / 下方那两种：头像自成一行，撤回那条不给
+    var line = side.on && !solo && (side.pos === 'top' || side.pos === 'bottom')
 
-  _cvListEl.innerHTML = html
-  cvPhotoFill(_cvListEl)           // 照片的图不在 HTML 里，画完再异步填
-  if (_cvPicking) cvPaintPick()    // 行元素是新的，勾选状态得重新贴回去
+    if (line && side.pos === 'top' && first) html += cvFaceLineHtml(m.me, src, 'top')
+    html += cvRowHtml(m, first, last, src, side)
+    if (line && side.pos === 'bottom' && last) html += cvFaceLineHtml(m.me, src, 'bot')
+  }
+  return html
 }
 
-function cvRowHtml(m, first, last, avatar) {
+// 头像与圆角各自分侧，落在整份列表上，行元素里不重复写
+function cvFaceVarStyle(skin) {
+  return '--cv-ta-face:' + skin.ta.size + 'px;--cv-ta-round:' + skin.ta.round + '%;' +
+         '--cv-me-face:' + skin.me.size + 'px;--cv-me-round:' + skin.me.round + '%;'
+}
+
+// 「头像显示」页改完立刻生效。两颗滑块只动变量，不重画 ——
+// 重画会把 scrollTop 夹一次，拖滑块时列表会自己往上跳。
+// 显示与位置改的是结构，只能整份重来。
+// 人已经翻到别的会话时两件都不做：那份 html 不是这条会话的
+function cvFaceVarsSync(id) {
+  if (!_cvEl || !_cvListEl || _cvId !== id) return
+  _cvListEl.setAttribute('style', cvFaceVarStyle(csaSides(id)))
+}
+
+function cvFaceRelist(id) {
+  if (!_cvEl || _cvId !== id) return
+  var c = ctFindContact(id)
+  if (c) cvRenderList(ctFace(c))
+}
+
+// ===== 聊天背景 =====
+// 三条浓度先贴上去，图另外异步取。「聊天背景」页的预览与本页共用这一份 ——
+// 三层怎么叠、模糊往外扩多少，两处各写一套就一定会走形。
+// data-wall 记住画的是哪一张：图回来时人可能已经翻到别的会话，
+// 认错了会把上一条会话的背景铺到这一条底下（与 assetPaint() 同一个理由）
+function cvWallPaint(el, w) {
+  var img = el.querySelector('.cv-wall-img')
+  if (!img) return
+
+  el.style.setProperty('--cv-wall-opa', w.opa / 100)
+  el.style.setProperty('--cv-wall-dim', w.dim / 100)
+  el.style.setProperty('--cv-wall-blur', w.blur + 'px')
+  el.setAttribute('data-wall', w.img)
+
+  // 没图时整层撤掉：留着的话压暗那层会直接盖在页面底色上，看着像页面自己变灰了
+  if (!w.img) {
+    el.hidden = true
+    img.style.backgroundImage = 'none'
+    return
+  }
+  el.hidden = false
+
+  assetGet(w.img, function(data) {
+    if (!document.contains(el) || el.getAttribute('data-wall') !== w.img) return
+    // 图丢了就退回没有背景的样子，不能留一层空的压暗
+    if (!data) { el.hidden = true; img.style.backgroundImage = 'none'; return }
+    img.style.backgroundImage = 'url("' + data + '")'
+  })
+}
+
+// 「聊天背景」页改完立刻生效。背景与消息列表无关，不必重画那份 html
+function cvWallSync(id) {
+  if (!_cvEl || !_cvWallEl || _cvId !== id) return
+  cvWallPaint(_cvWallEl, cswOne(id))
+}
+
+function cvFaceLineHtml(me, src, where) {
+  return '<div class="cv-facerow ' + (me ? 'is-me' : 'is-ta') + ' is-' + where + '">' +
+           '<img src="' + escapeHtml(src) + '" alt="">' +
+         '</div>'
+}
+
+function cvRowHtml(m, first, last, avatar, side) {
   var rc = m.rc === true
+  // 头像在行内的三种：开头 / 每条 / 结尾。关掉的那一侧与上下方两种都不出这个位，
+  // 空壳留着只会让气泡凭空缩进一截
+  var inline = side.on && side.pos !== 'top' && side.pos !== 'bottom'
+  var hasImg = side.pos === 'each' ? true : (side.pos === 'end' ? last : first)
+
   var cls = 'cv-row ' + (m.me ? 'is-me' : 'is-ta') +
-            (first ? ' is-first' : '') + (last ? ' is-last' : '') + (rc ? ' is-rc' : '')
+            (first ? ' is-first' : '') + (last ? ' is-last' : '') + (rc ? ' is-rc' : '') +
+            (inline && side.pos === 'end' ? ' is-fend' : '')
   // 撤回的那条不挂头像也不挂时间：它是一行居中的提示，两样都会把它拉回「谁在什么时候说」，
   // 而那正是撤回要收起来的东西。时刻仍在详情弹窗里给全
-  // 一组里只有第一条带 <img>，其余留空壳占位，后面的气泡才与它对齐
-  var face = first && !rc ? '<img src="' + escapeHtml(avatar) + '" alt="">' : ''
+  // 带 <img> 的只有一条，同组其余留空壳占位，后面的气泡才与它对齐
+  var face = inline
+    ? '<span class="cv-face">' +
+        (hasImg && !rc ? '<img src="' + escapeHtml(avatar) + '" alt="">' : '') +
+      '</span>'
+    : ''
   var meta = last && !rc ? '<span class="cv-meta">' + escapeHtml(cvClock(m.at)) + '</span>' : ''
 
   // 勾选圈平时 display: none，只有多选态才占位 —— 写死在结构里，
@@ -1444,7 +1541,7 @@ function cvRowHtml(m, first, last, avatar) {
   // 塞进气泡里会看着像自己说过的话。四种气泡都能这么挂，卡片类的也不用单独开一套
   return '<div class="' + cls + '" data-id="' + escapeHtml(m.id) + '">' +
            '<span class="cv-check"><re-icon icon="check" size="12"></re-icon></span>' +
-           '<span class="cv-face">' + face + '</span>' +
+           face +
            '<span class="cv-col">' +
              // 撤回的那条连引用块一起收起来：那块是「这句话说给谁听」，
              // 话都收回去了，单留一块引用挂在提示上面只是半截残留
@@ -3049,6 +3146,7 @@ function openChatRoom(contactId) {
   // 每次打开都重填。此时页面还在屏幕外，看不到重填的过程
   var face = ctFace(c)
   cvPaintPeer(face)
+  cvWallSync(contactId)
   cvRenderList(face)
   cvResetInput()
   cvCloseMore()                              // 面板挂在常驻 DOM 上，不收起的话下次打开还开着

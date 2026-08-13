@@ -156,11 +156,58 @@
 }
 
 /* ===== 消息区 ===== */
+/* 外壳只为给背景层一个框：顶栏与输入栏在框外，背景图铺不到它们身上。
+ * 不能给它 z-index —— 一形成层叠上下文，.cv-row.is-acting 那个 6 就只在框内比大小，
+ * 长按选中的那条再也压不过遮罩了 */
+.cv-main {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
 .cv-body {
+  position: relative;            /* 不定位的话流内块先画，会被绝对定位的背景层整个盖住 */
   flex: 1;                       /* .scroll-area 不带 flex: 1 */
   min-height: 0;
   padding: 14px 16px 18px;
   overscroll-behavior: contain;  /* 滚到头不把滚动链传出去 */
+}
+
+/* ===== 聊天背景 ===== */
+/* 三层：图、压暗、消息。浓度由「聊天背景」页写成三条变量挂在 .cv-wall 上，
+ * 兜底值等于那一页的出厂值，JS 没来得及写时不能变形。见 PROMPT/33。
+ * 图在框外不动：.cv-wall 是 .cv-main 的孩子，不跟着 .cv-body 滚 */
+.cv-wall {
+  --cv-wall-opa: 1;
+  --cv-wall-blur: 0px;
+  --cv-wall-dim: 0;
+
+  position: absolute;
+  inset: 0;
+  overflow: hidden;              /* 模糊那层撑得比框大，边缘要裁掉 */
+  pointer-events: none;          /* 长按气泡不能被它吃掉 */
+}
+
+.cv-wall-img {
+  position: absolute;
+  /* 往外扩两倍模糊半径：不扩的话模糊会把四边晕成透明，露出一圈页面底色 */
+  inset: calc(var(--cv-wall-blur) * -2);
+  background-position: center;
+  background-size: cover;        /* 只铺满不留白，长边裁掉 */
+  background-repeat: no-repeat;
+  opacity: var(--cv-wall-opa);
+  filter: blur(var(--cv-wall-blur));
+}
+
+/* 压暗单独一层，不跟着图一起被淡化 —— 合成一层的话调淡透明度会把压暗也调没。
+ * 必须是真黑：跟着主题走的话夜间反而会把图提亮 */
+.cv-wall-dim {
+  position: absolute;
+  inset: 0;
+  background: rgb(0, 0, 0);
+  opacity: var(--cv-wall-dim);
 }
 
 .cv-day {
@@ -197,23 +244,78 @@
 /* 列表第一行头上不留空 —— 分隔线自己带 margin，气泡组不必再叠一层 */
 .cv-list > .cv-row:first-child { margin-top: 0; }
 
-/* 一组里只有第一条带 <img>，其余是空壳，留着是为了让后面的气泡与它对齐。
- * 空壳不能有底色，否则会多出一串灰圆 */
+/* 一组里只有一条带 <img>，其余是空壳，留着是为了让后面的气泡与它对齐。
+ * 空壳不能有底色，否则会多出一串灰圆。
+ * 尺寸与圆角由「头像显示」页分侧给，四条变量挂在 .cv-list 上，见 PROMPT/32。
+ * 这里的兜底值必须等于那一页的出厂值，JS 没来得及写变量时不能变形 */
+.cv-list {
+  --cv-ta-face: var(--cv-avatar);
+  --cv-ta-round: 50%;
+  --cv-me-face: var(--cv-avatar);
+  --cv-me-round: 50%;
+}
+
 .cv-face {
   flex: none;
   display: block;
-  width: var(--cv-avatar);
-  height: var(--cv-avatar);
-  border-radius: 50%;
   overflow: hidden;
   background: var(--cv-fill);
 }
 .cv-face:empty { background: none; }
+/* 图跟着外壳走：外壳的圆角是百分比，img 上再写一遍 50% 算的是自己的框，两者会对不齐 */
 .cv-face img {
   width: 100%;
   height: 100%;
-  border-radius: 50%;
+  border-radius: inherit;
   object-fit: cover;
+}
+
+.cv-row.is-ta .cv-face {
+  width: var(--cv-ta-face);
+  height: var(--cv-ta-face);
+  border-radius: var(--cv-ta-round);
+}
+.cv-row.is-me .cv-face {
+  width: var(--cv-me-face);
+  height: var(--cv-me-face);
+  border-radius: var(--cv-me-round);
+}
+
+/* 「消息结尾显示」：头像落在一组的最后一条上，就得沉到底，
+ * 顶着上沿的话与「消息开头显示」看不出分别 */
+.cv-row.is-fend .cv-face { align-self: flex-end; }
+
+/* 「消息上方 / 下方显示」：头像自成一行，气泡那一列不再留头像位，整列贴边起排。
+ * 对侧的空余仍归 .cv-col 的 max-width 管，本节不动它 */
+.cv-facerow {
+  display: flex;
+  margin-top: 14px;
+}
+.cv-facerow.is-me { justify-content: flex-end; }
+.cv-facerow.is-bot { margin-top: 4px; }
+/* 头像行自己带了组间距，紧跟着的那条不能再叠一次 */
+.cv-facerow.is-top + .cv-row.is-first { margin-top: 4px; }
+.cv-list > .cv-facerow:first-child { margin-top: 0; }
+
+/* 多选态下每行头上多出一个 20px 的勾选圈（外加 8px 间距），气泡整列往里让。
+ * 头像行没有勾选圈，不补这一段的话它会独自留在边上 */
+.cv-page.is-picking .cv-facerow.is-ta { padding-left: 28px; }
+.cv-page.is-picking .cv-facerow.is-me { padding-right: 28px; }
+
+.cv-facerow img {
+  display: block;
+  object-fit: cover;
+  background: var(--cv-fill);
+}
+.cv-facerow.is-ta img {
+  width: var(--cv-ta-face);
+  height: var(--cv-ta-face);
+  border-radius: var(--cv-ta-round);
+}
+.cv-facerow.is-me img {
+  width: var(--cv-me-face);
+  height: var(--cv-me-face);
+  border-radius: var(--cv-me-round);
 }
 
 .cv-col {

@@ -54,9 +54,9 @@ var CS_SKIN_GROUPS = [
   {
     label: 'Canvas',
     rows: [
-      { kind: 'go', icon: 'camera', name: '头像显示',
-        desc: '头像形状、是否显示、显示位置' },
-      { kind: 'go', icon: 'wallpaper', name: '聊天背景',
+      { kind: 'go', icon: 'camera', name: '头像显示', act: 'cs-face',
+        desc: '是否显示、大小、圆角、显示位置' },
+      { kind: 'go', icon: 'wallpaper', name: '聊天背景', act: 'cs-wall',
         desc: '会话背景图与蒙版浓度' }
     ]
   },
@@ -88,9 +88,10 @@ var CS_TABS = [
   { id: 'memory', name: '记忆' }
 ]
 
-var CS_NOTE = '本页只有界面，各项设置暂未接通'
+var CS_NOTE = '除「头像显示」「聊天背景」外，其余各项暂未接通'
 
 var _csEl = null
+var _csId = ''            // 当前这条会话的好友 id，二级页要拿它去存自己那一份
 var _csBodyEl = null
 var _csAvatarEl = null
 var _csNameEl = null
@@ -203,8 +204,10 @@ function csRowsHtml(rows) {
     var sw = r.kind === 'switch'
 
     // 开关行是 div：整行不是按钮，能按的只有右端那颗，套在 button 里会成为嵌套按钮
+    // 已经接通的那几行自带 act，其余仍旧只弹横幅
     html += (sw ? '<div class="cs-row is-static">'
-                : '<button class="cs-row" type="button" data-act="cs-todo"' +
+                : '<button class="cs-row" type="button"' +
+                  ' data-act="' + (r.act || 'cs-todo') + '"' +
                   ' data-name="' + escapeHtml(r.name) + '">') +
 
               '<span class="cs-row-ico"><re-icon icon="' + r.icon + '" size="20"></re-icon></span>' +
@@ -231,6 +234,8 @@ function csTap(e) {
   var name = act.getAttribute('data-act')
   if (name === 'cs-switch') { csToggleSwitch(act); return }
   if (name === 'cs-tab') { csTapTab(act); return }
+  if (name === 'cs-face') { openChatSetAvatarPage(_csId); return }
+  if (name === 'cs-wall') { openChatSetWallPage(_csId); return }
   if (name === 'cs-todo') { showToast(act.getAttribute('data-name') + CS_TODO_SUFFIX); return }
 }
 
@@ -308,6 +313,7 @@ function openChatSetPage(contactId) {
     _csEl = buildChatSetPage()
     if (!_csEl) return
   }
+  _csId = contactId
 
   // 每次打开都重填。此时页面还在屏幕外，看不到重填的过程
   csPaint(ctFace(c))
@@ -343,8 +349,11 @@ function csResetSwitches() {
   for (var i = 0; i < list.length; i++) list[i].setAttribute('aria-pressed', 'false')
 }
 
-// 会话页整页关闭时用：本页直接消失，不播滑出动画
+// 会话页整页关闭时用：本页直接消失，不播滑出动画。
+// 压在本页上面的二级页要一起撤，否则它会孤零零留在通讯录页上
 function csHideNow() {
+  csaHideNow()
+  cswHideNow()
   if (!_csEl) return
   _csEl.classList.add('is-swap')
   _csEl.classList.remove('show')
