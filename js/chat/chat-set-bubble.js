@@ -4,6 +4,7 @@
 // 每条会话各存一份，与「头像显示」「聊天背景」同一条规矩。
 // 本页改的全是 CSS 变量，一条都不动行结构，所以底下那条会话只换变量、从不重画。
 // 依赖：store.js、home.js（escapeHtml / showToast）、beautify.js（BEAUTY_SWATCHES）、
+// chat-set.js（csPvList）、
 // chat-main.js（ctFindContact / ctFace / ctMyAvatar）、
 // chat-room.js（cvListHtml / cvFaceVarStyle / cvBubbleSync）、chat-set-avatar.js（csaSides）
 
@@ -418,18 +419,8 @@ function csbPaintPreview() {
   var sides = csaSides(_csbId)
 
   _csbPvEl.setAttribute('style', cvFaceVarStyle(sides) + csbVarStyle(_csbSkin))
-  _csbPvEl.innerHTML = cvListHtml(csbPvList(), face.avatar, ctMyAvatar(), sides, false)
-}
-
-// 两侧各连发两条：一条的话首尾收角、组内间距这两项都看不出分别
-function csbPvList() {
-  var now = Date.now()
-  return [
-    { id: 'csb-pv-1', me: false, kind: 'text', text: '这两条是角色发的', at: now - 180000 },
-    { id: 'csb-pv-2', me: false, kind: 'text', text: '收角在挨着的那一侧', at: now - 120000 },
-    { id: 'csb-pv-3', me: true, kind: 'text', text: '这两条是我发的', at: now - 60000 },
-    { id: 'csb-pv-4', me: true, kind: 'text', text: '底色、圆角、间距、字号都在这儿看', at: now }
-  ]
+  // 样例对话走 chat-set.js 那一份：三个美化页翻来翻去看到的该是同一段话
+  _csbPvEl.innerHTML = cvListHtml(csPvList('csb'), face.avatar, ctMyAvatar(), sides, false)
 }
 
 // ===== 开 / 关 =====

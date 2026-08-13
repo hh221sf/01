@@ -3,7 +3,8 @@
 // 会话设置页「美化 → 头像显示」点进来的二级页，前缀 csa。
 // 每条会话各存一份：同一份设置在别人那条会话上不生效。
 // 本页是会话设置里第一处真落库的设置，改完立刻回写、并让底下那条会话跟着变。
-// 依赖：store.js、home.js（escapeHtml / showToast）、chat-main.js（ctFindContact / ctFace /
+// 依赖：store.js、home.js（escapeHtml / showToast）、chat-set.js（csPvList）、
+// chat-main.js（ctFindContact / ctFace /
 // ctMyAvatar）、chat-room.js（cvListHtml / cvSkinStyle / cvFaceVarsSync / cvFaceRelist）
 
 var CSA_KEY = 'chat.face.skin'
@@ -402,18 +403,9 @@ function csaPaintPreview() {
   // 走 cvSkinStyle()：预览里的气泡也该是这条会话真实的样子，
   // 只拼头像那几条的话，设过气泡的会话在这里会看到另一副模样
   _csaPvEl.setAttribute('style', cvSkinStyle(_csaId, sides))
-  _csaPvEl.innerHTML = cvListHtml(csaPvList(), face.avatar, ctMyAvatar(), sides, false)
-}
-
-// 用户一条 + 角色连发两条：只有这样才看得出「开头 / 结尾 / 每条」的分别，
-// 两侧各只有一条的话五种位置里有三种长得一样
-function csaPvList() {
-  var now = Date.now()
-  return [
-    { id: 'csa-pv-1', me: true, kind: 'text', text: '我想养一只小狗', at: now - 120000 },
-    { id: 'csa-pv-2', me: false, kind: 'text', text: '你不是有了吗', at: now - 60000 },
-    { id: 'csa-pv-3', me: false, kind: 'text', text: '汪', at: now }
-  ]
+  // 样例对话走 chat-set.js 那一份：三个美化页翻来翻去看到的该是同一段话。
+  // 两侧各连发两条，「开头 / 结尾 / 每条」三种落点都看得出分别
+  _csaPvEl.innerHTML = cvListHtml(csPvList('csa'), face.avatar, ctMyAvatar(), sides, false)
 }
 
 // ===== 开 / 关 =====

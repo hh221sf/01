@@ -180,16 +180,17 @@
   <script src="js/chat/chat-room.js?v=2.17.0"></script>
   <!-- chat-set.js 由会话页顶栏那颗 info 点开：要用 chat-main.js 的
        ctFindContact() / ctFace() 读同一份好友数据，必须排在它之后 -->
-  <script src="js/chat/chat-set.js?v=1.4.0"></script>
+  <script src="js/chat/chat-set.js?v=1.5.0"></script>
   <!-- chat-set-avatar.js 由会话设置页「美化 → 头像显示」点开：会话页反过来要用这里的
-       csaSides() 决定头像怎么摆，两边只在运行时互相调，与解析顺序无关 -->
-  <script src="js/chat/chat-set-avatar.js?v=1.0.1"></script>
+       csaSides() 决定头像怎么摆，两边只在运行时互相调，与解析顺序无关。
+       预览那段样例对话走 chat-set.js 的 csPvList()，三个美化页共用一份 -->
+  <script src="js/chat/chat-set-avatar.js?v=1.0.2"></script>
   <!-- chat-set-wall.js 由会话设置页「美化 → 聊天背景」点开：会话页反过来要用这里的
        cswOne() 读这条会话那份背景，图本体走 asset-store.js 的 blob 仓库 -->
-  <script src="js/chat/chat-set-wall.js?v=1.0.1"></script>
+  <script src="js/chat/chat-set-wall.js?v=1.0.2"></script>
   <!-- chat-set-bubble.js 由会话设置页「美化 → 气泡显示」点开：会话页反过来要用这里的
        csbOne() / csbVarStyle() 拼那串气泡变量，色板借 beautify.js 的 BEAUTY_SWATCHES -->
-  <script src="js/chat/chat-set-bubble.js?v=1.0.1"></script>
+  <script src="js/chat/chat-set-bubble.js?v=1.0.2"></script>
   <!-- chat-wallet.js 由「我的」页点开，解析期不依赖 chat-main.js，排在它之后只为顺序整齐 -->
   <script src="js/chat/chat-wallet.js?v=1.2.0"></script>
   <!-- chat-fav.js 必须排在 chat-room.js 之后：收藏页要用那边的

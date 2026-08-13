@@ -90,6 +90,34 @@ var CS_TABS = [
 
 var CS_NOTE = '除「头像显示」「聊天背景」「气泡显示」外，其余各项暂未接通'
 
+// ===== 美化三个二级页的预览样例 =====
+// 「头像显示」「聊天背景」「气泡显示」共用这一段对话：三处各写一份的话，
+// 从一页跳到另一页会像换了条会话。
+// 两侧各连发两条 —— 少一条就看不出首尾收角与组内间距的分别
+var CS_PV_MSGS = [
+  { me: true,  text: '不可置信' },
+  { me: true,  text: '我们居然止步于此' },
+  { me: false, text: '你知道吗' },
+  { me: false, text: '我很喜欢缘分这个词' }
+]
+
+// prefix 只进 id：三页的预览同时留在 DOM 里，行 id 不能撞
+function csPvList(prefix) {
+  var now = Date.now()
+  var out = []
+  for (var i = 0; i < CS_PV_MSGS.length; i++) {
+    out.push({
+      id: prefix + '-pv-' + (i + 1),
+      me: CS_PV_MSGS[i].me,
+      kind: 'text',
+      text: CS_PV_MSGS[i].text,
+      // 一分钟一条往回排：同一天才算一组，跨天会被分组规则断开
+      at: now - (CS_PV_MSGS.length - 1 - i) * 60000
+    })
+  }
+  return out
+}
+
 var _csEl = null
 var _csId = ''            // 当前这条会话的好友 id，二级页要拿它去存自己那一份
 var _csBodyEl = null

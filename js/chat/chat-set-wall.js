@@ -3,7 +3,7 @@
 // 会话设置页「美化 → 聊天背景」点进来的二级页，前缀 csw。
 // 每条会话各存一份，与「头像显示」同一条规矩：同一张背景在别人那条会话上不生效。
 // 图本体走 asset-store.js 的 blob 仓库，这份记录里只留一个编号（见 PROMPT/27 §0）。
-// 依赖：store.js、asset-store.js、home.js（escapeHtml / showToast）、
+// 依赖：store.js、asset-store.js、home.js（escapeHtml / showToast）、chat-set.js（csPvList）、
 // chat-main.js（ctFindContact / ctFace / ctMyAvatar）、
 // chat-room.js（cvListHtml / cvSkinStyle / cvWallPaint / cvWallSync）、
 // chat-set-avatar.js（csaSides）
@@ -343,16 +343,8 @@ function cswPaintPreview() {
   cvWallPaint(_cswPvWallEl, _cswSkin)
   // 走 cvSkinStyle()：预览里的气泡也该是这条会话真实的样子，与「头像显示」页同一个理由
   _cswPvListEl.setAttribute('style', cvSkinStyle(_cswId, sides))
-  _cswPvListEl.innerHTML = cvListHtml(cswPvList(), face.avatar, ctMyAvatar(), sides, false)
-}
-
-// 两侧各一条：背景要紧的是两种气泡底色压在图上还看不看得清，不必演连发分组
-function cswPvList() {
-  var now = Date.now()
-  return [
-    { id: 'csw-pv-1', me: false, kind: 'text', text: '今天天气不错', at: now - 60000 },
-    { id: 'csw-pv-2', me: true, kind: 'text', text: '出去走走吧', at: now }
-  ]
+  // 样例对话走 chat-set.js 那一份：三个美化页翻来翻去看到的该是同一段话
+  _cswPvListEl.innerHTML = cvListHtml(csPvList('csw'), face.avatar, ctMyAvatar(), sides, false)
 }
 
 // ===== 开 / 关 =====
