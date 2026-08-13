@@ -123,7 +123,6 @@ var _csId = ''            // 当前这条会话的好友 id，二级页要拿它
 var _csBodyEl = null
 var _csAvatarEl = null
 var _csNameEl = null
-var _csBarNameEl = null
 var _csTabsEl = null
 var _csTabBtns = []
 var _csPanelEls = {}   // 只有带 groups 的那几类有面板
@@ -146,7 +145,6 @@ function buildChatSetPage() {
   _csBodyEl = el.querySelector('.ct-body')
   _csAvatarEl = el.querySelector('.cs-avatar img')
   _csNameEl = el.querySelector('.cs-name')
-  _csBarNameEl = el.querySelector('.cs-bar-name')
   _csTabsEl = el.querySelector('.cs-tabs')
   _csTabBtns = el.querySelectorAll('.cs-tabs .api-tab')
   for (var i = 0; i < CS_TABS.length; i++) {
@@ -161,7 +159,11 @@ function buildChatSetPage() {
 }
 
 function csPageHtml() {
-  return '<div class="cs-bar"><span class="cs-bar-name"></span></div>' +
+  // 顶栏是整页的固定标题，不跟着角色换名字
+  return '<div class="cs-bar">' +
+           '<div class="cs-bar-title">聊天设置</div>' +
+           '<div class="cs-bar-sub">CHAT SETTING</div>' +
+         '</div>' +
 
          '<button class="cs-back" type="button" aria-label="返回">' +
            '<re-icon icon="chevron-left" size="20"></re-icon>' +
@@ -369,7 +371,6 @@ function closeChatSetPage() {
 function csPaint(face) {
   _csAvatarEl.src = face.avatar
   _csNameEl.textContent = face.name
-  _csBarNameEl.textContent = face.name
 }
 
 // 开关不落库，换一个人打开时不能还留着上一个人的样子

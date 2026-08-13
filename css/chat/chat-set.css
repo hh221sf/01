@@ -43,9 +43,10 @@
   height: calc(var(--cs-bar-h) + var(--sat));
   padding-top: var(--sat);
   display: flex;
+  flex-direction: column;          /* 标题一行、英文副标题一行 */
   align-items: center;
   justify-content: center;
-  padding-left: 60px;              /* 左右各让出返回键的宽度，名字才是相对整页居中 */
+  padding-left: 60px;              /* 左右各让出返回键的宽度，标题才是相对整页居中 */
   padding-right: 60px;
   background: var(--c-bg);
   border-bottom: 1px solid var(--c-border);
@@ -57,8 +58,8 @@
 }
 .cs-page.is-stuck .cs-bar { opacity: 1; }
 
-.cs-bar-name {
-  min-width: 0;
+.cs-bar-title {
+  max-width: 100%;
   font-size: var(--row-name-size);
   font-weight: var(--page-title-weight);
   line-height: 1.2;
@@ -66,6 +67,18 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 与二级页的 .api-subtitle 同一套字，只是塞进 56px 的顶栏，间距收紧 */
+.cs-bar-sub {
+  margin-top: 3px;
+  margin-left: 0.18em;             /* 抵消末字后面那一份字距，两行才算对齐居中 */
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  line-height: 1.2;
+  letter-spacing: 0.18em;
+  color: var(--c-hint);
+  white-space: nowrap;
 }
 
 /* 封面与顶栏底下都要认得出：取比两者都深一档的灰，不跟着 is-stuck 换色 */
