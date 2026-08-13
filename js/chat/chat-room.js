@@ -1398,7 +1398,7 @@ function cvRenderList(face) {
   _cvEmptyEl.hidden = true
 
   var skin = csaSides(_cvId)
-  _cvListEl.setAttribute('style', cvFaceVarStyle(skin))
+  _cvListEl.setAttribute('style', cvSkinStyle(_cvId, skin))
   _cvListEl.innerHTML = cvListHtml(list, face.avatar, ctMyAvatar(), skin, true)
   cvPhotoFill(_cvListEl)           // 照片的图不在 HTML 里，画完再异步填
   if (_cvPicking) cvPaintPick()    // 行元素是新的，勾选状态得重新贴回去
@@ -1447,13 +1447,26 @@ function cvFaceVarStyle(skin) {
          '--cv-me-face:' + skin.me.size + 'px;--cv-me-round:' + skin.me.round + '%;'
 }
 
+// 挂在 .cv-list 上的全部皮肤变量：头像那几条 + 气泡那几条。
+// style 属性是整条覆写的，凡是要写它的地方都得走这一份 ——
+// 少拼一半就等于把另一页的设置抹掉
+function cvSkinStyle(id, skin) {
+  return cvFaceVarStyle(skin) + csbVarStyle(csbOne(id))
+}
+
 // 「头像显示」页改完立刻生效。两颗滑块只动变量，不重画 ——
 // 重画会把 scrollTop 夹一次，拖滑块时列表会自己往上跳。
 // 显示与位置改的是结构，只能整份重来。
 // 人已经翻到别的会话时两件都不做：那份 html 不是这条会话的
 function cvFaceVarsSync(id) {
   if (!_cvEl || !_cvListEl || _cvId !== id) return
-  _cvListEl.setAttribute('style', cvFaceVarStyle(csaSides(id)))
+  _cvListEl.setAttribute('style', cvSkinStyle(id, csaSides(id)))
+}
+
+// 「气泡显示」页改完立刻生效。那一页改的全是变量，行结构一条没动，永远不必重画
+function cvBubbleSync(id) {
+  if (!_cvEl || !_cvListEl || _cvId !== id) return
+  _cvListEl.setAttribute('style', cvSkinStyle(id, csaSides(id)))
 }
 
 function cvFaceRelist(id) {

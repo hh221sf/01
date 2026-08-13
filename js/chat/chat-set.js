@@ -63,8 +63,8 @@ var CS_SKIN_GROUPS = [
   {
     label: 'Bubble',
     rows: [
-      { kind: 'go', icon: 'chat-round-line', name: '气泡显示',
-        desc: '气泡底色、圆角、字号' },
+      { kind: 'go', icon: 'chat-round-line', name: '气泡显示', act: 'cs-bubble',
+        desc: '气泡底色、圆角、间距、字号' },
       { kind: 'go', icon: 'chat-round-video', name: '时间显示',
         desc: '时间戳格式与显示频率' },
       { kind: 'go', icon: 'chat-round-check', name: '已读显示',
@@ -88,7 +88,7 @@ var CS_TABS = [
   { id: 'memory', name: '记忆' }
 ]
 
-var CS_NOTE = '除「头像显示」「聊天背景」外，其余各项暂未接通'
+var CS_NOTE = '除「头像显示」「聊天背景」「气泡显示」外，其余各项暂未接通'
 
 var _csEl = null
 var _csId = ''            // 当前这条会话的好友 id，二级页要拿它去存自己那一份
@@ -236,6 +236,7 @@ function csTap(e) {
   if (name === 'cs-tab') { csTapTab(act); return }
   if (name === 'cs-face') { openChatSetAvatarPage(_csId); return }
   if (name === 'cs-wall') { openChatSetWallPage(_csId); return }
+  if (name === 'cs-bubble') { openChatSetBubblePage(_csId); return }
   if (name === 'cs-todo') { showToast(act.getAttribute('data-name') + CS_TODO_SUFFIX); return }
 }
 
@@ -354,6 +355,7 @@ function csResetSwitches() {
 function csHideNow() {
   csaHideNow()
   cswHideNow()
+  csbHideNow()
   if (!_csEl) return
   _csEl.classList.add('is-swap')
   _csEl.classList.remove('show')

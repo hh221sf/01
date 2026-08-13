@@ -5,7 +5,7 @@
 // 图本体走 asset-store.js 的 blob 仓库，这份记录里只留一个编号（见 PROMPT/27 §0）。
 // 依赖：store.js、asset-store.js、home.js（escapeHtml / showToast）、
 // chat-main.js（ctFindContact / ctFace / ctMyAvatar）、
-// chat-room.js（cvListHtml / cvFaceVarStyle / cvWallPaint / cvWallSync）、
+// chat-room.js（cvListHtml / cvSkinStyle / cvWallPaint / cvWallSync）、
 // chat-set-avatar.js（csaSides）
 
 var CSW_KEY = 'chat.wall.skin'
@@ -341,7 +341,8 @@ function cswPaintPreview() {
   var sides = csaSides(_cswId)
 
   cvWallPaint(_cswPvWallEl, _cswSkin)
-  _cswPvListEl.setAttribute('style', cvFaceVarStyle(sides))
+  // 走 cvSkinStyle()：预览里的气泡也该是这条会话真实的样子，与「头像显示」页同一个理由
+  _cswPvListEl.setAttribute('style', cvSkinStyle(_cswId, sides))
   _cswPvListEl.innerHTML = cvListHtml(cswPvList(), face.avatar, ctMyAvatar(), sides, false)
 }
 

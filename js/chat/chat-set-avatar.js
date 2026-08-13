@@ -4,7 +4,7 @@
 // 每条会话各存一份：同一份设置在别人那条会话上不生效。
 // 本页是会话设置里第一处真落库的设置，改完立刻回写、并让底下那条会话跟着变。
 // 依赖：store.js、home.js（escapeHtml / showToast）、chat-main.js（ctFindContact / ctFace /
-// ctMyAvatar）、chat-room.js（cvListHtml / cvFaceVarStyle / cvFaceVarsSync / cvFaceRelist）
+// ctMyAvatar）、chat-room.js（cvListHtml / cvSkinStyle / cvFaceVarsSync / cvFaceRelist）
 
 var CSA_KEY = 'chat.face.skin'
 
@@ -399,7 +399,9 @@ function csaPaintPreview() {
   var face = c ? ctFace(c) : { avatar: AVATAR_FALLBACK }
   var sides = csaSides(_csaId)
 
-  _csaPvEl.setAttribute('style', cvFaceVarStyle(sides))
+  // 走 cvSkinStyle()：预览里的气泡也该是这条会话真实的样子，
+  // 只拼头像那几条的话，设过气泡的会话在这里会看到另一副模样
+  _csaPvEl.setAttribute('style', cvSkinStyle(_csaId, sides))
   _csaPvEl.innerHTML = cvListHtml(csaPvList(), face.avatar, ctMyAvatar(), sides, false)
 }
 

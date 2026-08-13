@@ -236,9 +236,9 @@
   display: flex;
   align-items: flex-start;       /* 头像顶着一组的第一条，不跟着长气泡往下掉 */
   gap: 8px;
-  margin-top: 2px;               /* 组内间距 */
+  margin-top: var(--cv-gap-in);  /* 组内间距，由「气泡显示」页给 */
 }
-.cv-row.is-first { margin-top: 14px; }
+.cv-row.is-first { margin-top: var(--cv-gap-out); }
 .cv-row.is-me { flex-direction: row-reverse; }
 
 /* 列表第一行头上不留空 —— 分隔线自己带 margin，气泡组不必再叠一层 */
@@ -247,12 +247,18 @@
 /* 一组里只有一条带 <img>，其余是空壳，留着是为了让后面的气泡与它对齐。
  * 空壳不能有底色，否则会多出一串灰圆。
  * 尺寸与圆角由「头像显示」页分侧给，四条变量挂在 .cv-list 上，见 PROMPT/32。
- * 这里的兜底值必须等于那一页的出厂值，JS 没来得及写变量时不能变形 */
+ * 后四条是「气泡显示」页给的间距与内边距，见 PROMPT/34。
+ * 这里的兜底值必须等于那两页的出厂值，JS 没来得及写变量时不能变形 */
 .cv-list {
   --cv-ta-face: var(--cv-avatar);
   --cv-ta-round: 50%;
   --cv-me-face: var(--cv-avatar);
   --cv-me-round: 50%;
+
+  --cv-gap-in: 2px;
+  --cv-gap-out: 14px;
+  --cv-pad-v: 6px;
+  --cv-pad-h: 12px;
 }
 
 .cv-face {
@@ -289,7 +295,7 @@
  * 对侧的空余仍归 .cv-col 的 max-width 管，本节不动它 */
 .cv-facerow {
   display: flex;
-  margin-top: 14px;
+  margin-top: var(--cv-gap-out);
 }
 .cv-facerow.is-me { justify-content: flex-end; }
 .cv-facerow.is-bot { margin-top: 4px; }
@@ -330,7 +336,9 @@
 .cv-bubble {
   display: block;
   max-width: 100%;
-  padding: 6px 12px;
+  /* 内边距、圆角、字号都由「气泡显示」页给，见 PROMPT/34。
+   * 语音 / 红包 / 照片那几种自带 padding，不跟这一条 */
+  padding: var(--cv-pad-v) var(--cv-pad-h);
   border-radius: var(--cv-radius);
   font-size: var(--cv-text-size);
   line-height: 1.5;
@@ -348,7 +356,9 @@
   color: var(--cv-ta-fg);
 }
 
-/* 连续效果：只收贴着上/下一条的那个角，另一侧始终是整圆角 */
+/* 连续效果：只收贴着上/下一条的那个角，另一侧始终是整圆角。
+ * 「气泡显示」页要的统一圆角是把 --cv-radius-in 调成与 --cv-radius 同值，
+ * 四条规则照写不误，不另加选择器 */
 .cv-row.is-me:not(.is-first) .cv-bubble { border-top-right-radius: var(--cv-radius-in); }
 .cv-row.is-me:not(.is-last) .cv-bubble { border-bottom-right-radius: var(--cv-radius-in); }
 .cv-row.is-ta:not(.is-first) .cv-bubble { border-top-left-radius: var(--cv-radius-in); }
