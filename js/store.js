@@ -148,19 +148,24 @@ function storeMarkDirty(key) {
   _storeFlushTimer = setTimeout(storeFlush, 0)
 }
 
-function storeFlush() {
+// done 可选：落盘真正结束（成功或失败）之后才调。
+// 数据存储页导入完要紧接着重载页面，没有它就只能赌那一个 tick 的防抖跑赢 reload。
+// 必须判类型 —— 它同时挂在 pagehide 上，那里传进来的是 Event 不是回调
+function storeFlush(done) {
+  var cb = typeof done === 'function' ? done : null
+
   if (_storeFlushTimer !== null) {
     clearTimeout(_storeFlushTimer)
     _storeFlushTimer = null
   }
-  if (!_storeDb) return
+  if (!_storeDb) { if (cb) cb(); return }
 
   var keys = []
   for (var k in _storeDirty) {
     if (storeHas(_storeDirty, k)) keys.push(k)
   }
   _storeDirty = {}
-  if (!keys.length) return
+  if (!keys.length) { if (cb) cb(); return }
 
   var tx
   try {
@@ -172,12 +177,14 @@ function storeFlush() {
     }
   } catch (e) {
     storeWriteFailed()
+    if (cb) cb()
     return
   }
 
+  tx.oncomplete = function() { if (cb) cb() }
   // 配额超了只报在事务上，光听 request 会把写失败当成写成功
-  tx.onabort = storeWriteFailed
-  tx.onerror = storeWriteFailed
+  tx.onabort = function() { storeWriteFailed(); if (cb) cb() }
+  tx.onerror = function() { storeWriteFailed(); if (cb) cb() }
 }
 
 // 同步接口早就返回过 true 了，这里只能事后提示。
@@ -192,6 +199,137 @@ window.addEventListener('pagehide', storeFlush)
 document.addEventListener('visibilitychange', function() {
   if (document.visibilityState === 'hidden') storeFlush()
 })
+
+// ===== 只读遍历 =====
+// 给数据存储页按模块统计用量用，见 PROMPT/35_数据存储页.md。
+// 放在这里是因为「碰 IndexedDB 的地方全项目只有本文件一处」这条规矩。
+
+// kv 的全部键名。读的是内存镜像，同步返回
+function storeKeys() {
+  var out = []
+  if (!_storeReady) {
+    console.error('storeKeys: 存储未就绪就读，把调用挪进 storeReady()')
+    return out
+  }
+  for (var k in _storeCache) {
+    if (storeHas(_storeCache, k)) out.push(k)
+  }
+  return out
+}
+
+// 走 blob 仓库的一批：从 afterKey 之后开始，最多 count 条，每条调 step(key, value)，
+// 走完调 done(lastKey, n)。**n < count 就表示整个仓库走完了**，调用方靠这个判结束。
+//
+// 为什么分批而不是一个游标走到底：几百 MB 图片的话，一趟游标要占住主线程好几秒，
+// 期间页面既不重绘也不响应，进度条是死的、点取消也没反应。分批之后调用方可以在
+// 批与批之间把主线程让出去（见 setting-data.js 的 dsWalkBlobs）。
+//
+// 用游标而不是 getAll()：getAll 会把整个仓库一次性拉进内存。
+// 同理，step 里不能留住 value —— 留住了这趟遍历的内存峰值就等于整个仓库
+function storeBlobBatch(afterKey, count, step, done, fail) {
+  if (!_storeDb) { fail(); return }
+
+  var tx, req
+  try {
+    // afterKey 为空表示从头开始；lowerBound 的第二个参数 true = 不含 afterKey 本身
+    var range = afterKey ? IDBKeyRange.lowerBound(afterKey, true) : null
+    tx = _storeDb.transaction(STORE_BLOB, 'readonly')
+    req = tx.objectStore(STORE_BLOB).openCursor(range)
+  } catch (e) {
+    fail()
+    return
+  }
+
+  var n = 0
+  var last = afterKey || ''
+  var settled = false
+  function stop(ok) {
+    if (settled) return
+    settled = true
+    if (ok) done(last, n)
+    else fail()
+  }
+
+  req.onsuccess = function() {
+    if (settled) return
+    var cur = req.result
+    if (!cur) { stop(true); return }
+    last = String(cur.key)
+    n++
+    // step 抛异常就当这一条没处理：让它冒出去会中断游标，done 永远不会被调，页面卡在加载态
+    try {
+      step(last, cur.value)
+    } catch (e) {
+      console.error('storeBlobBatch: step 抛异常，已跳过「' + last + '」', e)
+    }
+    if (n >= count) { stop(true); return }
+    cur['continue']()
+  }
+  req.onerror = function() { stop(false) }
+  tx.onabort = function() { stop(false) }
+}
+
+// ===== 批量删 =====
+// kv 与 blob 在**一个事务**里删完，done 之后才算真的落盘。
+// 不能改用逐个 storeRemove() + storeBlobDel()：前者攒到下一个 tick 才落盘、后者
+// 一个键一个事务且不给回调，而调用方紧接着就要 reload —— 那一 reload 会把没跑完的全冲掉
+function storePurge(kvKeys, blobKeys, done, fail) {
+  if (_storeDead || !_storeDb) { fail(); return }
+
+  var tx
+  try {
+    tx = _storeDb.transaction([STORE_KV, STORE_BLOB], 'readwrite')
+
+    var kvStore = tx.objectStore(STORE_KV)
+    for (var i = 0; i < kvKeys.length; i++) {
+      kvStore['delete'](kvKeys[i])
+      delete _storeCache[kvKeys[i]]
+      delete _storeDirty[kvKeys[i]]   // 待写的同名键必须一起作废，否则它会把刚删的写回来
+    }
+
+    var blobStore = tx.objectStore(STORE_BLOB)
+    for (var j = 0; j < blobKeys.length; j++) blobStore['delete'](blobKeys[j])
+  } catch (e) {
+    fail()
+    return
+  }
+
+  tx.oncomplete = function() { done() }
+  tx.onerror = function() { fail() }
+  tx.onabort = function() { fail() }
+}
+
+// ===== 清空 =====
+// 两个仓库一起清干净。**不删库** —— deleteDatabase 要等所有连接关闭，
+// 页面自己还开着连接，会走 onblocked 卡在那儿。
+// 内存镜像同步清空，调用方负责紧接着重载页面（各模块自己还缓着 _pfChars 这类状态）
+function storeWipe(done, fail) {
+  if (_storeDead || !_storeDb) { fail(); return }
+
+  // 待落盘的写必须当场作废：清空之后它们再落一次，被清掉的键就又回来了
+  if (_storeFlushTimer !== null) {
+    clearTimeout(_storeFlushTimer)
+    _storeFlushTimer = null
+  }
+  _storeDirty = {}
+
+  var tx
+  try {
+    tx = _storeDb.transaction([STORE_KV, STORE_BLOB], 'readwrite')
+    tx.objectStore(STORE_KV).clear()
+    tx.objectStore(STORE_BLOB).clear()
+  } catch (e) {
+    fail()
+    return
+  }
+
+  tx.oncomplete = function() {
+    _storeCache = {}
+    done()
+  }
+  tx.onerror = function() { fail() }
+  tx.onabort = function() { fail() }
+}
 
 // ===== 二进制仓库 =====
 // 字体字模这类几 MB 的东西走这里：不进内存镜像、不参与开机装载，按需读。

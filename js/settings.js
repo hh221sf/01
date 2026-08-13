@@ -25,7 +25,7 @@ var SETTINGS_GROUPS = [
     { name: '字体样式',          icon: 'text',             value: '',     keywords: 'font typography ziti 字体', page: 'font' }
   ]},
   { label: 'SYSTEM', rows: [
-    { name: '数据存储',          icon: 'server',           value: '',     keywords: 'storage data cunchu' },
+    { name: '数据存储',          icon: 'server',           value: '',     keywords: 'storage data backup export 数据 存储 备份 导出 cunchu', page: 'data' },
     { name: '隐私政策',          icon: 'shield-lock',      value: '',     keywords: 'privacy policy yinsi zhengce', page: 'privacy' },
     // 值取自 setting-version.js 的 VERSION_NO，那个文件必须排在本文件之前加载
     { name: '版本',              icon: 'info-circle',      value: VERSION_NO, keywords: 'version about banben', page: 'version' }
@@ -49,7 +49,8 @@ var SETTINGS_PAGES = {
   version: function() { openVersionPage() },
   privacy: function() { openPrivacyPage() },
   font: function() { openFontPage() },
-  theme: function() { openThemePage() }
+  theme: function() { openThemePage() },
+  data: function() { openDataPage() }
 }
 
 function openSettingsSubPage(id) {

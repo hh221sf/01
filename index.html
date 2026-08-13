@@ -44,6 +44,8 @@
   <link rel="stylesheet" href="css/setting-version.css?v=1.1.0">
   <!-- setting-privacy.css 复用 setting-api.css 的页壳与顶栏，必须排在它之后 -->
   <link rel="stylesheet" href="css/setting-privacy.css?v=1.0.0">
+  <!-- setting-data.css 同样复用 setting-api.css 的页壳与顶栏，必须排在它之后 -->
+  <link rel="stylesheet" href="css/setting-data.css?v=1.3.0">
   <link rel="stylesheet" href="css/avatar-picker.css?v=1.2.0">
   <!-- profile.css 复用 setting-api.css 的弹窗 / 分段卡槽 / 输入框，必须排在它之后 -->
   <link rel="stylesheet" href="css/profile.css?v=1.3.1">
@@ -136,7 +138,7 @@
   <script src="auth/app-auth.js?v=1.1.0"></script>
   <!-- store 必须排在用它的模块前面：它一加载就开始装载 IndexedDB，
        其余模块的读写都要等它的 storeReady() -->
-  <script src="js/store.js?v=2.0.0"></script>
+  <script src="js/store.js?v=2.2.0"></script>
   <!-- asset-store.js 必须排在 store.js 之后：图片本体走 blob 仓库，用的是它的 storeBlob* -->
   <script src="js/asset-store.js?v=1.0.0"></script>
   <!-- setting-theme.js 尽量靠前：它一就绪就往 <html> 上打主题属性，
@@ -156,7 +158,12 @@
   <script src="js/setting-version.js?v=1.1.0"></script>
   <!-- setting-privacy.js 和上面那条不同，没有顺序约束：SETTINGS_PAGES 里包了一层函数，调用期才解析 -->
   <script src="js/setting-privacy.js?v=1.0.0"></script>
-  <script src="js/settings.js?v=1.10.0"></script>
+  <!-- setting-data.js 要排在 store.js 与 asset-store.js 之后：统计走 storeKeys() / storeBlobBatch()，
+       孤儿图片认的是 asset-store.js 的 ASSET_PREFIX -->
+  <script src="js/setting-data.js?v=1.4.0"></script>
+  <!-- setting-data-io.js 用 setting-data.js 的 DS_MODULES / dsWalkBlobs / dsCollectRefs -->
+  <script src="js/setting-data-io.js?v=1.0.0"></script>
+  <script src="js/settings.js?v=1.11.0"></script>
   <script src="js/setting-api.js?v=1.3.0"></script>
   <!-- setting-image.js 必须排在 setting-api.js 之后：它复用那边的 apiKeyFieldHtml() /
        apiModalHtml() / apiModelsUrl() 等公共件和 API_* 常量 -->

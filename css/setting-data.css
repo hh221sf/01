@@ -1,0 +1,393 @@
+/* ===== 数据存储页 ===== */
+/* 设计与理由见 PROMPT/35_数据存储页.md
+ * 页壳（.api-page / .api-header / .api-scroll / .api-back）整套复用 css/setting-api.css，
+ * 必须排在它之后加载。本文件只写本页内容，不重写 .api-page 的 transform / transition。
+ * 禁止出现 backdrop-filter 和 will-change。 */
+.ds-page {
+  /* 七档灰，按「占比从大到小」发下去：c0 给最大的那块。
+   * 最浅的一档也必须与 --ds-track 拉开距离，否则排最后的那几段等于没画。
+   * 相邻两档的明度差要够大：堆叠条上它们是紧挨着的，差小了会连成一片 */
+  --ds-c0: #4a4a4a;
+  --ds-c1: #666666;
+  --ds-c2: #808080;
+  --ds-c3: #999999;
+  --ds-c4: #afafaf;
+  --ds-c5: #c2c2c2;
+  --ds-c6: #d2d2d2;
+
+  --ds-bar-h: 10px;
+  --ds-track: var(--c-surface-3);
+}
+
+/* 夜间要整条反过来：深底上「最大的那块」该是最亮的一档，
+ * 照抄日间会让占比最大的一块直接消失在背景里 */
+:root[data-theme="dark"] .ds-page {
+  --ds-c0: #ececec;
+  --ds-c1: #cdcdcd;
+  --ds-c2: #b0b0b0;
+  --ds-c3: #949494;
+  --ds-c4: #7a7a7a;
+  --ds-c5: #626262;
+  --ds-c6: #4e4e4e;
+
+  --ds-track: var(--c-surface-3);
+}
+
+.ds-c0 { background: var(--ds-c0); }
+.ds-c1 { background: var(--ds-c1); }
+.ds-c2 { background: var(--ds-c2); }
+.ds-c3 { background: var(--ds-c3); }
+.ds-c4 { background: var(--ds-c4); }
+.ds-c5 { background: var(--ds-c5); }
+.ds-c6 { background: var(--ds-c6); }
+
+/* ===== 分段小标题 ===== */
+.ds-label {
+  margin: 26px 0 10px;
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  line-height: 1.2;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--c-hint);
+}
+
+/* ===== 数字卡：形态照搬版本页的版本号卡 ===== */
+.ds-card {
+  padding: var(--card-pad);
+  border-radius: var(--card-radius);
+  background: var(--card-bg);
+}
+
+/* 中文标签不加 text-transform: uppercase —— 写了也不起作用，只会误导后来的人 */
+.ds-card-label {
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  line-height: 1.2;
+  letter-spacing: 0.14em;
+  color: var(--c-hint);
+}
+
+.ds-metric {
+  margin-top: 8px;
+  font-size: var(--metric-size);
+  font-weight: var(--metric-weight);
+  line-height: 1.1;
+  color: var(--c-text);
+  /* 统计跑完会把数字换掉，等宽数字才不会让整行横跳 */
+  font-variant-numeric: tabular-nums;
+}
+
+/* 骨架态与「未知」共用：占住位置但不假装是个真数 */
+.ds-metric-dim { color: var(--c-hint); }
+
+.ds-card-note {
+  margin-top: 6px;
+  font-size: var(--row-value-size);
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+  color: var(--c-hint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== 堆叠条 ===== */
+.ds-bar {
+  display: flex;
+  overflow: hidden;              /* 段宽有最小值兜底，加起来可能超过 100%，多的裁掉 */
+  margin-top: 12px;
+  height: var(--ds-bar-h);
+  border-radius: var(--r-pill);
+  background: var(--ds-track);
+}
+
+.ds-seg {
+  flex: 0 0 auto;
+  height: 100%;
+}
+
+/* 段与段之间靠一道底色缝分开，不用 margin —— margin 会把总宽算歪。
+ * 缝的颜色取轨道色，条的两端才不会露出一道比背景更深的边 */
+.ds-seg + .ds-seg {
+  border-left: 1.5px solid var(--ds-track);
+}
+
+/* ===== 明细列表 ===== */
+.ds-list {
+  margin-top: 6px;
+}
+
+.ds-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 2px;
+  border-bottom: 1px solid var(--c-border);
+}
+
+.ds-row:last-child { border-bottom: 0; }
+
+.ds-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.ds-row-main {
+  flex: 1;
+  min-width: 0;                  /* 不写这条，长模块名会把右侧数字挤出去 */
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ds-row-name {
+  font-size: var(--row-name-size);
+  font-weight: var(--row-name-weight);
+  line-height: 1.25;
+  color: var(--c-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-row-sub {
+  font-size: var(--row-value-size);
+  line-height: 1.2;
+  color: var(--c-hint);
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-row-val {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-row-size {
+  font-size: var(--row-name-size);
+  font-weight: var(--row-name-weight);
+  line-height: 1.25;
+  color: var(--c-text);
+}
+
+.ds-row-pct {
+  font-size: var(--row-value-size);
+  line-height: 1.2;
+  color: var(--c-sub);
+}
+
+/* ===== 说明文字 ===== */
+/* 两三行的说明可以用 --c-sub；隐私政策那种整屏长文才必须提到 --c-text */
+.ds-note {
+  margin-top: 12px;
+  padding: 0 2px;
+  font-size: var(--row-value-size);
+  line-height: 1.65;
+  color: var(--c-sub);
+}
+
+.ds-foot {
+  margin-top: 28px;
+  padding: 0 2px;
+  font-size: var(--row-value-size);
+  line-height: 1.6;
+  color: var(--c-hint);
+}
+
+/* 分段里第一件东西是按钮行时，收掉它那 20px 上边距 —— 小标题下面已经有间距了 */
+.ds-sec > .api-btn-row:first-child { margin-top: 0; }
+
+/* ===== 模块多选 ===== */
+.ds-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* 未选中也要有底色：光靠一个勾的有无来区分选中态，在灰阶配色里太弱 */
+.ds-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px 8px 9px;
+  border-radius: var(--r-pill);
+  background: var(--c-surface-2);
+  color: var(--c-sub);
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.ds-chip[aria-pressed="true"] {
+  background: var(--c-text);
+  color: var(--c-bg);
+}
+
+.ds-chip:active { transform: scale(0.96); }
+
+/* 勾的位置一直占着，选中与否只换颜色 —— 否则每次点击整排 chip 都会重排跳动 */
+.ds-chip-tick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--c-surface-3);
+  color: transparent;
+}
+
+.ds-chip[aria-pressed="true"] .ds-chip-tick {
+  background: var(--c-bg);
+  color: var(--c-text);
+}
+
+.ds-chip-name {
+  font-size: var(--row-value-size);
+  font-weight: var(--row-name-weight);
+  line-height: 1.2;
+}
+
+/* ===== 进度 ===== */
+.ds-prog {
+  margin-top: 10px;
+  padding: 0 2px;
+  font-size: var(--row-value-size);
+  line-height: 1.4;
+  color: var(--c-sub);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== 单行说明（维护段）===== */
+.ds-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 2px;
+}
+
+/* 说明与它那颗按钮是一组，要贴紧。
+ * .api-btn-row 自带 20px 上边距，那是「段与段之间」的量，用在这儿隔得太远 */
+.ds-line + .api-btn-row { margin-top: 10px; }
+
+/* 反过来，上一组的说明文字与下一组的标题之间要拉开，否则两组会糊成一片 */
+.ds-note + .ds-line { margin-top: 24px; }
+
+.ds-line-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ds-line-name {
+  font-size: var(--row-name-size);
+  font-weight: var(--row-name-weight);
+  line-height: 1.25;
+  color: var(--c-text);
+}
+
+.ds-line-sub {
+  font-size: var(--row-value-size);
+  line-height: 1.35;
+  color: var(--c-hint);
+}
+
+/* ===== 危险区 ===== */
+.ds-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-bottom: 14px;
+  padding: 12px 13px;
+  border-radius: var(--r-md);
+  background: var(--c-surface-2);
+}
+
+.ds-warn-icon {
+  flex: none;
+  display: flex;
+  margin-top: 1px;
+  color: var(--c-sub);
+}
+
+.ds-warn-text {
+  font-size: var(--row-value-size);
+  line-height: 1.6;
+  color: var(--c-sub);
+}
+
+/* 全站是灰阶配色，没有红色变量。危险按钮靠「实心深底」区分，
+ * 不引入一个只在这一页出现的红 —— 那会是整套配色里唯一的一点彩色 */
+.ds-btn-danger {
+  background: var(--c-text);
+  color: var(--c-bg);
+}
+.ds-btn-danger:active { background: var(--c-title); }
+.ds-btn-danger[disabled] { opacity: 0.4; }
+
+.api-btn[disabled] { opacity: 0.4; }
+
+/* ===== 确认弹窗内容 ===== */
+.ds-ask-body {
+  padding-bottom: 16px;
+  text-align: center;
+}
+
+.ds-ask-metric {
+  margin-bottom: 10px;
+  font-size: var(--metric-size);
+  font-weight: var(--metric-weight);
+  line-height: 1.1;
+  color: var(--c-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-ask-p {
+  margin: 0 0 6px;
+  font-size: var(--row-value-size);
+  line-height: 1.6;
+  color: var(--c-text);
+}
+
+.ds-ask-p:last-child { margin-bottom: 0; }
+.ds-ask-dim { color: var(--c-sub); }
+
+/* 勾了才点得亮：一次点击就能删掉几百 MB 的东西，不配二次确认 */
+.ds-ask-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 11px 12px;
+  border-radius: var(--r-md);
+  background: var(--c-surface);
+}
+
+.ds-ask-check input {
+  flex: none;
+  margin-top: 1px;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--c-text);
+}
+
+.ds-ask-check-text {
+  font-size: var(--row-value-size);
+  line-height: 1.5;
+  color: var(--c-text);
+  text-align: left;
+}
+
+/* 弹窗底栏形态照美化页：.api-modal-foot 自己有 padding-top，
+ * 按钮行那 20px 上边距要收掉，否则两段间距叠一起 */
+.ds-foot-row { margin-top: 0; }
+
+/* 选模块的弹窗：chips 在居中的正文里，让它自己也居中 */
+.ds-ask-body .ds-chips {
+  justify-content: center;
+  margin-top: 14px;
+}
