@@ -51,6 +51,22 @@ const DASH_TOKEN = process.env.ADMIN_TOKEN || ''
 
 const DAY = 86400000
 
+// 线上的安全头由 _headers 交给 Cloudflare Pages 发，本地一个都不发，本地就永远比线上宽松，
+// 被 CSP 拦掉的东西只能等用户在真机上撞见 —— 字体导入那次「iPhone 正常、安卓静默失效」
+// 就是这么漏过去的。这里照抄 _headers 里的那一份，本地第一次点就能在控制台看到违规。
+async function loadCsp() {
+  try {
+    const text = await readFile(join(ROOT, '_headers'), 'utf8')
+    const hit = text.split('\n').find((line) => /^\s*Content-Security-Policy:/i.test(line))
+    return hit ? hit.replace(/^\s*Content-Security-Policy:\s*/i, '').trim() : ''
+  } catch {
+    return ''
+  }
+}
+
+const CSP = await loadCsp()
+if (!CSP) console.warn('  ⚠︎ 没能从 _headers 读出 CSP，本地将不带安全头运行')
+
 function json(res, code, body) {
   const buf = Buffer.from(JSON.stringify(body))
   res.writeHead(code, {
@@ -203,6 +219,9 @@ async function handleRelay(req, res) {
 }
 
 const server = createServer(async (req, res) => {
+  // 放在最前面：下面每条出口都走 writeHead，setHeader 的值会一起带出去
+  if (CSP) res.setHeader('Content-Security-Policy', CSP)
+
   let path
   try {
     path = decodeURIComponent(new URL(req.url, `http://${HOST}`).pathname)

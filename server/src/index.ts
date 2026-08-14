@@ -92,10 +92,12 @@ app.addHook('onSend', async (req, reply) => {
   reply.header('X-Frame-Options', 'DENY')
   reply.header('Referrer-Policy', 'strict-origin-when-cross-origin')
   // reicon 从 unpkg 加载，script-src 必须精确留这一个来源，不能写 *（方案 §11.3）
+  // font-src 的 https: 给字体样式页的「从链接导入」，地址是用户自己填的，白名单不了；
+  // 不留 https: 的话 Chromium 会静默拦掉字模，页面只是安静地退回系统字体
   reply.header(
     'Content-Security-Policy',
     "default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline'; " +
-      "img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' ws: wss:; " +
+      "img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' ws: wss:; " +
       "worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
   )
   if (config.isProd) {

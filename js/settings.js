@@ -299,7 +299,8 @@ var _fontFileBtnEl = null
 var _fontBusy = false            // 一次只允许跑一个导入，两条路径共用
 var _fontSeq = 0                 // 请求序号，超时与竞态用它判废
 var _fontApplySeq = 0            // 同上，管的是「读字模 → 套用」这条异步链
-var _fontObjUrl = ''             // 当前生效的 blob: 地址，换字体时必须 revoke，否则整份字体一直占着内存
+var _fontFace = null             // 当前挂在 document.fonts 里的那一张，换字体时要摘掉
+var _fontFailId = ''             // 套用失败的字体 id，列表里那一行要显示出来
 var _fontConfirmId = ''          // 正在二次确认删除的字体 id
 var _fontConfirmTimer = null
 
@@ -382,15 +383,9 @@ function fontBlobKey(id) {
 }
 
 // ===== 套用 =====
-// 地址会原样拼进 <style> 的 url()，放行引号 / 括号就等于放开 CSS 注入。
-// fontSafeUrl 管「能存进清单的」，fontSafeSrc 多认一种自己现生成的 blob:
+// 地址会原样拼进 <style> 的 url()，放行引号 / 括号就等于放开 CSS 注入
 function fontSafeUrl(url) {
   return /^https?:\/\/[^"'()\\\s<>]+$/i.test(String(url || ''))
-}
-
-function fontSafeSrc(src) {
-  var s = String(src || '')
-  return fontSafeUrl(s) || /^blob:https?:\/\/[^"'()\\\s<>]+$/i.test(s)
 }
 
 function fontStyleEl() {
@@ -403,59 +398,117 @@ function fontStyleEl() {
   return el
 }
 
-// 退回系统字体：清空注入的 @font-face，并把上一个 blob 地址还给浏览器
+// 退回系统字体：清空注入的 @font-face，并把挂上去的那张 FontFace 摘掉
 function fontClearFace() {
   fontStyleEl().textContent = ''
   // 移除内联值，--font-ui 落回 base.css :root 的系统字体栈
   document.documentElement.style.removeProperty('--font-ui')
-  if (_fontObjUrl) {
-    URL.revokeObjectURL(_fontObjUrl)
-    _fontObjUrl = ''
+  if (_fontFace) {
+    try { document.fonts['delete'](_fontFace) } catch (e) {}
+    _fontFace = null
   }
 }
 
-function fontWriteFace(id, src) {
-  if (!fontSafeSrc(src)) { fontClearFace(); return }
-  fontStyleEl().textContent =
-    '@font-face{font-family:' + fontFamily(id) + ';src:url(' + src + ');font-display:swap}'
+function fontUseFamily(id) {
   document.documentElement.style.setProperty('--font-ui', fontFamily(id) + ', ' + FONT_FALLBACK)
 }
 
-// 只注入当前选中的那一个：把清单里的字体全 @font-face 出去，等于开机就下载 / 解析所有字体。
-// 链接字体是同步生效的，文件字体要先从 IndexedDB 把字模读回来。
-function fontApply(id) {
+function fontWriteFace(id, src) {
+  if (!fontSafeUrl(src)) { fontClearFace(); return }
+  fontStyleEl().textContent =
+    '@font-face{font-family:' + fontFamily(id) + ';src:url(' + src + ');font-display:swap}'
+  fontUseFamily(id)
+}
+
+// 只套用当前选中的那一个：把清单里的字体全 @font-face 出去，等于开机就下载 / 解析所有字体。
+// notify 只在用户自己点了切换 / 刚导入完时为真 —— 开机套用失败不弹提示，改在列表那一行显示。
+function fontApply(id, notify) {
   _fontApplySeq++
   var seq = _fontApplySeq
   var f = id ? fontFind(id) : null
 
   if (!f) { fontClearFace(); return }
 
+  // 链接字体只能走 <style> + url()，它要的就是浏览器自己的网络缓存
   if (f.kind === 'url') {
     fontClearFace()
     fontWriteFace(id, f.url)
+    fontVerify(id, seq, notify)
     return
   }
 
   storeBlobGet(fontBlobKey(id), function(rec) {
     // 读回来之前用户可能已经又切了一次，晚到的结果一律判废
     if (seq !== _fontApplySeq) return
-    if (!rec || !rec.buf) { fontClearFace(); return }
-
-    var url
-    try {
-      url = URL.createObjectURL(new Blob([rec.buf], { type: rec.mime || 'font/woff2' }))
-    } catch (e) {
-      fontClearFace()
-      return
-    }
-
-    fontClearFace()              // 先把上一个 blob 收掉，再挂新的
-    _fontObjUrl = url
-    fontWriteFace(id, url)
+    if (!rec || !rec.buf) { fontApplyFail(id, notify, '字体数据丢失了，请重新导入'); return }
+    fontLoadBuf(id, rec.buf, seq, notify)
   }, function() {
     if (seq !== _fontApplySeq) return
-    fontClearFace()
+    fontApplyFail(id, notify, '读取字体失败，已退回系统字体')
   })
+}
+
+// 文件字体直接拿内存里的字模建 FontFace 挂进 document.fonts，不生成 blob: 地址。
+// 不这么做的话字模要经过网络层，就会受 CSP 的 font-src 管 —— 之前 font-src 没写 blob:，
+// Chromium 静默拦掉整个字模，而导入时的校验走的是 ArrayBuffer 这条不过网络的路，照样通过，
+// 表现就是「导入提示成功、选了没反应」，且只在装了 CSP 的线上复现。
+// 现在校验和套用是同一条路径，能导进来就一定能套上。
+function fontLoadBuf(id, buf, seq, notify) {
+  if (!window.FontFace || !document.fonts) {
+    fontApplyFail(id, notify, '当前浏览器不支持自定义字体')
+    return
+  }
+
+  var ff
+  try {
+    ff = new FontFace(fontFamily(id), buf, { display: 'swap' })
+  } catch (e) {
+    fontApplyFail(id, notify, '浏览器无法解析这个字体文件')
+    return
+  }
+
+  ff.load().then(function() {
+    if (seq !== _fontApplySeq) return
+    fontClearFace()              // 等新的加载成功再摘旧的，中途不会闪回系统字体
+    _fontFace = ff
+    document.fonts.add(ff)
+    fontUseFamily(id)
+    fontMarkOk(id)
+  }, function() {
+    if (seq !== _fontApplySeq) return
+    fontApplyFail(id, notify, '浏览器无法解析这个字体文件')
+  })
+}
+
+// 链接字体的字模是浏览器自己去取的，取不到时 CSS 不报错，只是安静地不生效。
+// 这里逼它当场加载一次，把「选了没反应」变成一条看得见的失败。
+function fontVerify(id, seq, notify) {
+  if (!document.fonts || !document.fonts.load) return
+
+  // 注入的 @font-face 没写 unicode-range，任意字符都能命中它，用默认探测文本即可
+  document.fonts.load('16px ' + fontFamily(id)).then(function(faces) {
+    if (seq !== _fontApplySeq) return
+    if (faces && faces.length) { fontMarkOk(id); return }
+    fontApplyFail(id, notify, '字体链接加载失败，已退回系统字体')
+  }, function() {
+    if (seq !== _fontApplySeq) return
+    fontApplyFail(id, notify, '字体链接加载失败，已退回系统字体')
+  })
+}
+
+function fontApplyFail(id, notify, msg) {
+  fontClearFace()
+  if (_fontFailId !== id) {
+    _fontFailId = id
+    if (_fontListEl) fontRenderList()
+  }
+  if (notify) showToast(msg || '字体加载失败，已退回系统字体', 2600)
+}
+
+function fontMarkOk(id) {
+  if (_fontFailId !== id) return
+  _fontFailId = ''
+  if (_fontListEl) fontRenderList()
 }
 
 // ===== 建页面「只跑一次」=====
@@ -604,7 +657,10 @@ function fontRenderList() {
 
   for (var i = 0; i < _fontCfg.fonts.length; i++) {
     var f = _fontCfg.fonts[i]
-    var sub = '导入方式：' + (f.kind === 'url' ? '链接' : '文件')
+    // 套用失败的那一行改写副标题：不写出来的话用户只看到「选中了但没变化」
+    var sub = f.id === _fontFailId
+      ? '加载失败 · 已退回系统字体'
+      : '导入方式：' + (f.kind === 'url' ? '链接' : '文件')
     html += fontRowHtml(f.id, f.name, sub, f.id === _fontCfg.activeId, _fontConfirmId === f.id, true)
   }
 
@@ -619,7 +675,7 @@ function fontPick(id) {
   if (_fontCfg.activeId === id) { fontRenderList(); return }
 
   _fontCfg.activeId = id
-  fontApply(id)
+  fontApply(id, true)
   fontRenderList()
   if (!fontPersist()) showToast('已切换，但没能保存，下次启动会退回上一个字体')
 }
@@ -763,7 +819,7 @@ function fontCommit(entry, onFail) {
     return
   }
 
-  fontApply(entry.id)
+  fontApply(entry.id, true)
   fontCloseImport()
   fontRenderList()
   showToast('已导入并切换到「' + entry.name + '」')
