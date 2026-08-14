@@ -434,6 +434,14 @@
   overflow-wrap: anywhere;
 }
 
+/* 对方那一轮的消息是一条条放出来的（见 PROMPT/21 §16），刚放出来的那条冒一下。
+ * 动画挂在整行上不是气泡上：头像与气泡得一起进来，分开动会先冒出一个孤零零的头像 */
+.cv-row.is-pop { animation: cv-pop 220ms var(--ease); }
+@keyframes cv-pop {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
 /* 跳过去之后亮一下：一圈外扩的描边，1.2s 自己散掉（时长与 CV_Q_HIT_MS 同值）。
  * 描边画在气泡上不是整行上 —— 行是满宽的，亮起来会像整页闪了一下 */
 .cv-row.is-hit .cv-bubble { animation: cv-hit 1.2s var(--ease); }
@@ -2530,6 +2538,9 @@
   .cv-qbar-x { transition: color var(--dur) var(--ease); }
   .cv-quote:active,
   .cv-qbar-x:active { transform: none; }
+  /* 逐条弹出照旧一条条来 —— 那是节奏不是动效，去掉就没人知道消息是分几次到的。
+   * 只是每条直接落位，不再往上冒 */
+  .cv-row.is-pop { animation: none; }
   /* 跳过去之后那圈描边不再明灭，改成直接亮着 ——
    * 类名本来就只挂 1.2s，到点跟着一起消失，这是「跳到哪儿了」的唯一反馈，不能整个去掉 */
   .cv-row.is-hit .cv-bubble {

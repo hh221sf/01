@@ -19,6 +19,7 @@ var CV_MSG_KEY = 'chat.messages'
 var CV_GROUP_MS = 10 * 60 * 1000
 
 var CV_ONLINE = 'Online'
+var CV_TYPING = '对方正在输入…'          // 等回复、以及这一轮还没放完时顶栏挂的字
 var CV_PLACEHOLDER = 'Message...'
 var CV_EMPTY = '暂无历史消息'
 var CV_TODO = '功能开发中'
@@ -202,6 +203,9 @@ var CV_MENU_SAFE = 8             // 菜单离顶栏 / 底栏
 var _cvAll = null                // 全部会话，null 表示还没从存储里读过；读过之后它就是唯一真相
 var _cvSeq = 0
 var _cvId = ''                   // 当前会话的好友 id
+
+var _cvPeerName = ''             // 顶栏挂着的那个人的名字。顶栏的字会被「正在输入」顶掉，
+                                 // 引用块与撤回提示要的是名字本身，只能另存一份
 
 var _cvQuote = null              // 正在引用的那条的快照：{ id, me, text }，发出去就清空
 
@@ -1385,9 +1389,21 @@ function cvImgFallback(e) {
 
 // ===== 渲染 =====
 function cvPaintPeer(face) {
-  _cvNameEl.textContent = face.name
+  _cvPeerName = face.name
+  cvPaintName()
   _cvAvatarEl.removeAttribute('data-fallback')
   _cvAvatarEl.src = face.avatar
+}
+
+// 顶栏那行字：等回复、或这一轮还没放完时挂「正在输入」，其余时候是名字。
+// 与魔法棒的明暗同一套写法 —— 不另存一个「在输入吗」的开关，从现有的真相里推
+function cvPaintName() {
+  if (!_cvNameEl) return
+  _cvNameEl.textContent = cvTyping(_cvId) ? CV_TYPING : _cvPeerName
+}
+
+function cvTyping(id) {
+  return cvAiBusy(id) || cvHoldBusy(id)
 }
 
 // 同一个人连着发的算一组：头像只贴第一条、时间只挂最后一条、组内相邻的角收小。
@@ -1398,7 +1414,7 @@ function cvRenderList(face) {
   cvStopPlay()                     // 正在播的那条也会被换掉，计时器只会去摘一个脱离文档的元素
   cvStopHit()                      // 正亮着的那一行同理
 
-  var list = cvList(_cvId)
+  var list = cvHoldVisible(cvList(_cvId))    // 这一轮还没放出来的那几条先不画
   if (!list.length) {
     _cvListEl.innerHTML = ''
     _cvEmptyEl.hidden = false
@@ -2399,8 +2415,9 @@ function cvSend() {
 // 一次点击 = 一次请求 = 一轮回复：不做流式、不做自动续写、不做后台定时来消息（《28》§0）
 function cvAiTap() {
   var id = _cvId
-  // 与 .cv-send.is-idle 同一个处理：拦在函数入口，不用 disabled
-  if (cvAiBusy(id)) return
+  // 与 .cv-send.is-idle 同一个处理：拦在函数入口，不用 disabled。
+  // 上一轮的消息还在往外放时也拦：那几条还没露面，此刻再起一轮，两轮会掺着蹦出来
+  if (cvAiBusy(id) || cvHoldBusy(id)) return
 
   var c = ctFindContact(id)
   if (!c) return                             // 好友在别处被删了：什么都不做
@@ -2416,25 +2433,28 @@ function cvAiTap() {
 
   cvAiReply(id)                              // 拦在前面的那几种会同步走一遍 cvAiLand()
   cvAiPaintWand()                            // 真起飞了就该是暗的，同步失败了就还是亮的
+  cvPaintName()                              // 顶栏同理：起飞了才挂「正在输入」
 }
 
 // 结果的唯一落点：页内直发的、SW 送回来的、开机从信箱里捞出来的，全从这里进。
 // 记账那一步在 chat-ai.js 的 cvAiSettle() 里已经销掉了，这里只管界面与落库
 function cvAiLand(id, err, plan) {
   cvAiPaintWand()                            // 人可能已经在别的会话里了，只画当前这条的
+  cvPaintName()                              // 这一轮的记账已经销了，顶栏该退回名字
 
   // 等这一轮的工夫里好友被删 / 账号注销了：与发送失败同一套，什么都不做也不弹
   if (!ctFindContact(id)) return
 
   if (err) { showToast(cvAiErrText(id, err), 2600); return }
   if (!plan) return                          // 静默失败（好友没了这类）
-  cvAiApply(id, plan)
+  cvAiApply(id, plan)                        // 排上队之后顶栏会自己再挂回「正在输入」
 }
 
-// 魔法棒的明暗只是「当前这条会话在不在等回复」的投影，不由谁随手设置
+// 魔法棒的明暗只是「当前这条会话在不在等回复」的投影，不由谁随手设置。
+// 「还在往外放消息」也算在等 —— 与 cvAiTap() 入口拦的是同一件事
 function cvAiPaintWand() {
   if (!_cvWandEl) return
-  if (cvAiBusy(_cvId)) _cvWandEl.classList.add('is-idle')
+  if (cvTyping(_cvId)) _cvWandEl.classList.add('is-idle')
   else _cvWandEl.classList.remove('is-idle')
 }
 
@@ -2499,6 +2519,7 @@ function cvAiApply(id, plan) {
   for (i = 0; i < plan.quotes.length; i++) qmap[plan.quotes[i].i] = plan.quotes[i].id
 
   var textNo = 0
+  var fresh = []                             // 这一轮新压进来的那几条，逐条弹出要按它排队
   for (i = 0; i < plan.rows.length; i++) {
     var row = plan.rows[i]
     var ex = row.ex || {}
@@ -2534,6 +2555,7 @@ function cvAiApply(id, plan) {
     }
     next.push(m)
     byId[m.id] = m
+    fresh.push(m)
   }
 
   all[id] = next
@@ -2546,10 +2568,133 @@ function cvAiApply(id, plan) {
 
   // cvRenderList() 画的是 _cvId 那条，人不在这条会话时调它会把别人的会话重画一遍还滚到底
   if (cvIsOpen(id)) {
+    cvHoldStart(id, fresh)                   // 排上队：新的那几条先捂着，由它一条条放出来
     cvRenderList(ctFace(c))
     cvScrollBottom()
   }
   ctRenderChats()                            // 人在别处时，会话行的摘要与时间是唯一能看见的动静
+}
+
+// ===== 逐条弹出 =====
+// 整轮已经落库了（上面那一次 cvSave()），这里只管**看到的顺序** ——
+// 捂住的那几条一样在存储里，刷新、退出、去别的页面看摘要，读到的永远是完整的一轮。
+// 之所以不做成半轮半轮地存：半轮的结果比没有更糟，用户会看到一段说到一半的话（《28》§0）。
+// 队列只在人正开着这条会话时才建 —— 人不在场，没有演的必要
+var CV_HOLD_LEAD = 350           // 起手停顿：上一条刚落地就蹦下一条会像一次性贴上去的
+var CV_HOLD_BASE = 400           // 一条文字的固定开销
+var CV_HOLD_PER = 80             // 每个字再加这么久，装作是打出来的
+var CV_HOLD_MIN = 600
+var CV_HOLD_MAX = 2000
+var CV_HOLD_OTHER = 900          // 语音、照片、转账这些不是打出来的，给一个定值
+var CV_HOLD_BUDGET = 9000        // 一轮最多演这么久
+
+var _cvHold = null               // { id, ids: {}, queue: [], waits: [], timer }
+
+// 这条会话还有没放完的消息。魔法棒的明暗与顶栏那行字都读它
+function cvHoldBusy(id) {
+  return !!_cvHold && _cvHold.id === id
+}
+
+// 捂住的那几条不进画面。滤的只是渲染这一路 —— cvList() 本身一个字不动，
+// 角色读到的上下文、会话行的摘要、收藏取的都还是完整的那一份
+function cvHoldVisible(list) {
+  if (!_cvHold || _cvHold.id !== _cvId) return list
+  var out = []
+  for (var i = 0; i < list.length; i++) {
+    if (_cvHold.ids[list[i].id] !== true) out.push(list[i])
+  }
+  return out
+}
+
+// 冲掉队列：捂着的那些立刻显形。消息本来就在库里，这一步只是撤掉挡在前面的那层。
+// 画不在这里做 —— 叫它的人接下来都会自己画一遍
+function cvHoldFlush() {
+  if (!_cvHold) return
+  clearTimeout(_cvHold.timer)
+  _cvHold = null
+}
+
+function cvHoldStart(id, msgs) {
+  // 上一队还没放完就又落地一轮：SW 那条通路可以（开机从信箱里捞出来的那一轮，
+  // 此刻人可能已经进了会话页）。旧的一次性显形，新的重新排，绝不两队交替着蹦
+  cvHoldFlush()
+  if (!msgs.length) return
+
+  var waits = []
+  var sum = 0
+  var i
+  for (i = 0; i < msgs.length; i++) {
+    waits.push(cvHoldWait(msgs[i]))
+    sum += waits[i]
+  }
+
+  // 满 8 条（AI_MSG_MAX）时干等十几秒太煎熬：超预算就整体等比压缩。
+  // 按比例压不砍尾巴 —— 长句子仍然比短句子停得久，节奏还是那个节奏
+  if (sum > CV_HOLD_BUDGET) {
+    var k = CV_HOLD_BUDGET / sum
+    for (i = 0; i < waits.length; i++) waits[i] = Math.round(waits[i] * k)
+  }
+
+  _cvHold = { id: id, ids: {}, queue: [], waits: waits, timer: 0 }
+  for (i = 0; i < msgs.length; i++) {
+    _cvHold.ids[msgs[i].id] = true
+    _cvHold.queue.push(msgs[i].id)
+  }
+
+  cvAiPaintWand()                            // 这一轮的记账已经销了，明暗改由队列说了算
+  cvPaintName()
+  cvHoldNext(CV_HOLD_LEAD)
+}
+
+function cvHoldWait(m) {
+  if (m.kind !== 'text') return CV_HOLD_OTHER
+  var w = CV_HOLD_BASE + String(m.text || '').length * CV_HOLD_PER
+  if (w < CV_HOLD_MIN) w = CV_HOLD_MIN
+  if (w > CV_HOLD_MAX) w = CV_HOLD_MAX
+  return w
+}
+
+function cvHoldNext(extra) {
+  if (!_cvHold || !_cvHold.queue.length) return
+  _cvHold.timer = setTimeout(cvHoldPop, _cvHold.waits[0] + extra)
+}
+
+// 放行一条。整份重画不是偷懒 —— 头像落在哪条、时间挂在哪条、圆角收不收，
+// 都得看它后面还有没有人，单独往末尾插一行会把上一条的这几件事算错
+function cvHoldPop() {
+  if (!_cvHold) return
+  _cvHold.timer = 0
+
+  var id = _cvHold.id
+  var msgId = _cvHold.queue.shift()
+  _cvHold.waits.shift()
+  delete _cvHold.ids[msgId]
+
+  // 人翻走了、或好友在这工夫里被删了：剩下的一次性显形，不再演
+  var c = cvIsOpen(id) ? ctFindContact(id) : null
+  if (!c) { cvHoldFlush(); return }
+
+  var done = !_cvHold.queue.length
+  if (done) cvHoldFlush()                    // 先撤队列再画：最后这一次画出来的就是完整的一份
+
+  cvRenderList(ctFace(c))
+  cvHoldMark(msgId)
+  cvScrollBottom()
+
+  if (done) {
+    cvAiPaintWand()                          // 演完了，魔法棒与顶栏一起回到平时的样子
+    cvPaintName()
+    return
+  }
+  cvHoldNext(0)
+}
+
+// 刚放出来的那一条自己冒一下。只能在重画之后找 —— 行元素整份换过了，
+// 上一次画的那个早就不在文档里
+function cvHoldMark(msgId) {
+  if (!_cvListEl) return
+  var row = _cvListEl.querySelector('.cv-row[data-id="' + msgId + '"]')
+  if (row) row.classList.add('is-pop')
 }
 
 // 会话页正开着、并且开的就是这条
@@ -2882,10 +3027,11 @@ function cvQuoteText(m) {
   return t.length > CV_Q_MAX ? t.slice(0, CV_Q_MAX) + '…' : t
 }
 
-// 引用块与底栏引用条上那个名字。对方的名字取顶栏现在挂着的那一个 ——
-// 快照里不存名字，改了备注之后旧的引用也跟着改过来
+// 引用块与底栏引用条上那个名字。对方的名字取这条会话现在挂着的那一个 ——
+// 快照里不存名字，改了备注之后旧的引用也跟着改过来。
+// 取 _cvPeerName 而不是顶栏那行字：顶栏正挂着「正在输入」时，读它会把那句话拓进引用块
 function cvQuoteName(q) {
-  return q.me ? CV_Q_ME : _cvNameEl.textContent
+  return q.me ? CV_Q_ME : _cvPeerName
 }
 
 function cvQuoteHtml(q) {
@@ -2945,10 +3091,10 @@ function cvStopHit() {
 }
 
 // ===== 撤回 =====
-// 提示上那句话。对方那侧接的是顶栏现在挂着的昵称，与引用块同一个取法 ——
+// 提示上那句话。对方那侧接的是当前挂着的昵称，与引用块同一个取法 ——
 // 消息里不存名字，改了备注之后旧的提示也跟着改过来
 function cvRcWord(m) {
-  return m.me ? CV_RC_ME : _cvNameEl.textContent + ' ' + CV_RC_TA
+  return m.me ? CV_RC_ME : _cvPeerName + ' ' + CV_RC_TA
 }
 
 // 一条撤回：居中的一颗小药丸，那句话 + 一竖线 + 「查看」。
@@ -3053,6 +3199,15 @@ function cvCloseRcView() {
 
 // ===== 多选态 =====
 function cvEnterPick(id) {
+  // 一边勾选一边往外蹦消息很怪，勾选的又只认画出来的那几行：进多选先把还捂着的放出来
+  if (_cvHold) {
+    var c = ctFindContact(_cvId)
+    cvHoldFlush()
+    if (c) cvRenderList(ctFace(c))
+    cvAiPaintWand()
+    cvPaintName()
+  }
+
   _cvPicking = true
   _cvPicked = {}
   if (id) _cvPicked[id] = true
@@ -3167,6 +3322,7 @@ function openChatRoom(contactId) {
     if (!_cvEl) return
   }
 
+  cvHoldFlush()                              // 上一条会话还捂着的那几条，跟着那条会话一起留下
   cvAiPaintWand()                            // 这条会话自己在不在等回复，决定魔法棒的明暗
   cvExitPick()                               // 多选态挂在常驻 DOM 上，进来必须是普通聊天的样子
   cvSetQuote(null)                           // 引用条同理，更何况上一次引的是别人会话里的消息
@@ -3224,6 +3380,8 @@ function closeChatRoom() {
   csHideNow()                                // 设置页盖在本页之上，跟着一起撤
   cvStopPlay()                               // 播放的计时器不能跟着页面滑走还挂着
   cvStopHit()                                // 高亮的计时器同理
+  cvHoldFlush()                              // 逐条弹出的计时器同理。捂着的那几条本来就在库里，
+                                             // 下次进来它们全在，一条都不少
   cvExitPick()                               // 多选态也不能跟着滑出去，下次进来还得是它
   cvSetQuote(null)                           // 引的是这条会话里的消息，人都退出去了它没有意义
   _cvEl.classList.remove('show')
