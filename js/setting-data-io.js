@@ -184,11 +184,14 @@ function dsioFileName() {
 // ⚠️ 必须在用户点击的**同步路径**里调。异步等待之后用户激活（user activation）已经过期，
 // iOS 上 navigator.share 会抛异常、a[download] 会变成直接导航走把应用页面顶掉。
 // 这就是为什么导出是两段式：先生成 Blob 弹窗，再由用户点「保存」才走到这里
-function dsioSave(blob, name, done, fail) {
+// what 是这份文件在提示里怎么称呼，留空是「备份文件」—— 语音条的下载也走这里，
+// 那边存的是一条 mp3，提示里说「备份文件」就对不上了
+function dsioSave(blob, name, done, fail, what) {
   if (dsioIsIOS() && navigator.share && navigator.canShare) {
     var file = null
     try {
-      file = new File([blob], name, { type: 'application/json' })
+      // 类型跟着 blob 走：写死 json 的话，分享出去的 mp3 会被系统当成一份文本
+      file = new File([blob], name, { type: blob.type || 'application/octet-stream' })
     } catch (e) {
       file = null
     }
@@ -213,7 +216,7 @@ function dsioSave(blob, name, done, fail) {
   a.click()
   a.remove()
   setTimeout(function() { URL.revokeObjectURL(url) }, 1000)
-  done('已开始下载备份文件')
+  done('已开始下载' + (what || '备份文件'))
 }
 
 // ===== 读回 =====

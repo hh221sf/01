@@ -50,6 +50,11 @@ var CV_WAVE_GAP = 3                        // 波形根间距，与 css 的 .cv-
 // 重画列表也不会变样。最大值必须等于 css 里 .cv-wave-track 的高度
 var CV_WAVE_H = [8, 14, 18, 11, 20, 9, 16, 13, 19, 10, 15, 12]
 
+// 真语音（见 PROMPT/39_语音条真播.md）。配了语音的角色，语音条播的是真的 mp3；
+// 没配、没生成、生成失败一律回落上面那套模拟播放 —— 绝不能点了没反应
+var CV_VOICE_AGAIN = '语音已就绪，再点一次播放'
+var CV_VOICE_BROKEN = '这条语音播不出来，已按模拟播放'
+
 var CV_MIC_IDLE = '点击开始说话'
 var CV_MIC_ON = '正在识别，再次点击结束'
 var CV_MIC_NONE = '当前浏览器不支持语音识别，请直接打字'
@@ -301,6 +306,8 @@ var _cvLkTimeEl = null
 
 var _cvPlayEl = null             // 正在「播放」的那条语音气泡，同时只允许一条
 var _cvPlayTimer = 0
+var _cvAudio = null              // 播真语音那一个 <audio>，全页共用，第一次用到才建
+var _cvAudioUrl = ''             // 它正挂着的那个 blob: 地址，停下来时要撤掉
 
 var _cvHitEl = null              // 跳过去之后正亮着的那一行，同时只允许一条
 var _cvHitTimer = 0
@@ -483,6 +490,9 @@ function cvDropAssets(list) {
   if (!list) return
   for (var i = 0; i < list.length; i++) {
     if (list[i].kind === 'photo' && list[i].src) assetDel(list[i].src)
+    // 语音那条真播的 mp3 同理（《38》§8.7）：不删就是一份谁也读不到、
+    // 还占着那 20 个名额之一的音频
+    if (list[i].kind === 'voice' && typeof cvtDrop === 'function') cvtDrop(list[i].id)
   }
 }
 
@@ -1233,6 +1243,7 @@ function cvBindEvents(el) {
       if (name === 'voice-mic') { cvMicToggle(); return }
       if (name === 'voice-send') { cvVoiceSend(); return }
       if (name === 'voice-play') { cvVoiceTap(act); return }
+      if (name === 'voice-dl') { cvVoiceDl(act); return }
       if (name === 'trans') { cvTransTap(act); return }
       if (name === 'pay-new') { cvOpenPay(); return }
       if (name === 'pay-close') { cvClosePay(); return }
@@ -1430,6 +1441,8 @@ function cvRenderList(face) {
   _cvListEl.setAttribute('style', cvSkinStyle(_cvId, skin))
   _cvListEl.innerHTML = cvListHtml(list, face.avatar, ctMyAvatar(), skin, true)
   cvPhotoFill(_cvListEl)           // 照片的图不在 HTML 里，画完再异步填
+  // 末尾那几条语音的音频先读进内存：点下去那一刻才读盘的话，回来时 iOS 已经不认这一下是用户点的
+  if (typeof cvtWarm === 'function') cvtWarm(list)
   if (_cvPicking) cvPaintPick()    // 行元素是新的，勾选状态得重新贴回去
 }
 
@@ -1729,31 +1742,55 @@ function cvWaveBars(n, seed) {
   return html
 }
 
-// 一条语音 = 气泡本体（播放键 + 波形 + 秒数）+ 紧跟其后的文字块。
-// 文字块是气泡的**兄弟**不是儿子：转出来的字是另一件东西，塞进气泡里会看着像语音自己变长了。
+// 一条语音 = 气泡本体（播放键 + 波形 + 秒数）+ 旁边那颗下载键 + 紧跟其后的文字块。
+// 气泡与下载键包在 .cv-voice-line 里横着排；文字块是这一整行的**兄弟**不是儿子：
+// 转出来的字是另一件东西，塞进气泡里会看着像语音自己变长了。
+// 展开状态因此记在 .cv-voice-line 上（下面那条相邻选择器要挨着文字块），
+// 播放状态仍记在气泡上 —— 波形是气泡里的东西。
 // 波形铺两份：底下那份是暗的，上面那份被 .cv-wave-fill 裁着，播放时宽度从 0 走到满 ——
-// 只有这样「已播过的部分变亮」才是一根根跟着走的，而不是压一层灰
+// 只有这样「已播过的部分变亮」才是一根根跟着走的，而不是压一层灰。
+// 下载键只在这条真的存下过音频时才出现：模拟出来的那条没有文件可下
 function cvVoiceHtml(m) {
   var secs = cvVoiceSecs(m.text)
   var n = Math.round((cvVoiceWidth(secs) + CV_WAVE_GAP) / (CV_WAVE_BAR + CV_WAVE_GAP))
   var bars = cvWaveBars(n, cvHash(m.id))
+  var got = typeof cvtReady === 'function' && cvtReady(m.id)
+  // 这条正在合成：重画之后那个状态也要还原，否则捂着的那几条一放出来就成了「点得动但没声音」
+  var gen = typeof cvtLive === 'function' && cvtLive(m.id)
 
-  return '<span class="cv-bubble cv-voice" data-act="voice-play" data-secs="' + secs + '">' +
-           '<span class="cv-voice-bar">' +
-             // 两枚图标都在结构里，靠 is-playing 换哪一枚露出来
-             '<span class="cv-voice-key">' +
-               '<re-icon class="cv-ico-play" icon="play-circle" weight="bold" size="18"></re-icon>' +
-               '<re-icon class="cv-ico-pause" icon="pause-circle" weight="bold" size="18"></re-icon>' +
+  return '<span class="cv-voice-line' + (gen ? ' is-gen' : '') + '">' +
+           '<span class="cv-bubble cv-voice" data-act="voice-play" data-secs="' + secs + '">' +
+             '<span class="cv-voice-bar">' +
+               // 两枚图标都在结构里，靠 is-playing 换哪一枚露出来
+               '<span class="cv-voice-key">' +
+                 '<re-icon class="cv-ico-play" icon="play-circle" weight="bold" size="18"></re-icon>' +
+                 '<re-icon class="cv-ico-pause" icon="pause-circle" weight="bold" size="18"></re-icon>' +
+               '</span>' +
+               '<span class="cv-wave">' +
+                 '<span class="cv-wave-track">' + bars + '</span>' +
+                 '<span class="cv-wave-fill"><span class="cv-wave-track">' + bars + '</span></span>' +
+               '</span>' +
+               // 秒数不做倒计时：它是这条语音有多长，播到哪儿由波形说
+               '<span class="cv-voice-secs">' + secs + '"</span>' +
              '</span>' +
-             '<span class="cv-wave">' +
-               '<span class="cv-wave-track">' + bars + '</span>' +
-               '<span class="cv-wave-fill"><span class="cv-wave-track">' + bars + '</span></span>' +
-             '</span>' +
-             // 秒数不做倒计时：它是这条语音有多长，播到哪儿由波形说
-             '<span class="cv-voice-secs">' + secs + '"</span>' +
            '</span>' +
+           cvVoiceDlHtml(got) +
          '</span>' +
          '<span class="cv-voice-note"' + cvTransHost(m) + '>' + cvTransHtml(m.text) + '</span>'
+}
+
+// 自带 data-act：cvBindEvents() 认的是 closest('[data-act]')，这颗键在气泡外面又自带一个，
+// 点它不会顺带把语音播了。长按也波及不到它 —— 那一路认的是 .cv-bubble
+function cvVoiceDlHtml(got) {
+  return '<button class="cv-voice-dl" type="button" data-act="voice-dl" aria-label="下载语音"' +
+           (got ? '' : ' hidden') + '>' +
+           '<re-icon icon="inbox-in" size="14"></re-icon>' +
+         '</button>'
+}
+
+// 气泡与下载键的共同父节点。展开态、生成态都记在它身上
+function cvVoiceLine(bubble) {
+  return bubble.parentNode
 }
 
 // 点一下：展开文字并从头播；再点一下：收起文字并停。
@@ -1762,14 +1799,65 @@ function cvVoiceTap(bubble) {
   // 长按刚弹出菜单时抬手也会补一次 click，这一下不能顺手把语音播了
   if (!_cvMenuModalEl.hidden) return
 
-  if (bubble.classList.contains('is-open')) {
-    bubble.classList.remove('is-open')
+  var line = cvVoiceLine(bubble)
+  if (line.classList.contains('is-gen')) return   // 正在合成，这一下什么都不做
+
+  if (line.classList.contains('is-open')) {
+    line.classList.remove('is-open')
     if (_cvPlayEl === bubble) cvStopPlay()
     return
   }
 
-  bubble.classList.add('is-open')
-  cvPlay(bubble)
+  line.classList.add('is-open')
+  cvVoiceStart(bubble, line)
+}
+
+// 真语音优先，一路回落到模拟播放（《38》§8.4）：
+// 没配语音、没生成过又生成失败，语音条也必须动起来，不能点了没反应。
+// 「配置之前就有的那些」正是从这里第一次被合成 —— 自动那一路只认新落地的一轮
+function cvVoiceStart(bubble, line) {
+  var row = bubble.closest('.cv-row')
+  var id = row ? row.getAttribute('data-id') : ''
+  var m = id ? cvFind(id) : null
+
+  // 自己发的语音条不合成：音色是对方那个角色的
+  if (!m || m.me || typeof cvtRun !== 'function' || !cvtCast(_cvId)) { cvPlay(bubble); return }
+
+  // 内存里有就同步播：绕一趟 IndexedDB 回来，iOS 会因为 user activation 过期拒掉 play()
+  var hit = cvtMemGet(id)
+  if (hit) { cvPlayAudio(bubble, hit); return }
+
+  line.classList.add('is-gen')
+  cvtRun(_cvId, id, m.text, function(err, data) {
+    // 等这一趟的工夫里列表可能已经整份重画过，那时候这一行是脱离文档的孤儿
+    if (!document.contains(line)) return
+    line.classList.remove('is-gen')
+
+    if (data) { cvVoiceMark(id, 'ready'); cvPlayAudio(bubble, data); return }
+    if (err) showToast(err)
+    cvPlay(bubble)
+  })
+}
+
+// 生成状态与那颗下载键的唯一落点。合成是异步的，回来时人可能已经翻到别的会话，
+// 找不到那一行就什么都不做 —— 下次重画时结构会照着索引重新画出来
+function cvVoiceMark(msgId, state) {
+  if (!_cvListEl) return
+  var row = cvRowEl(msgId)
+  if (!row) return
+  var line = row.querySelector('.cv-voice-line')
+  if (!line) return
+
+  line.classList[state === 'gen' ? 'add' : 'remove']('is-gen')
+  if (state !== 'ready') return
+  var dl = line.querySelector('.cv-voice-dl')
+  if (dl) dl.hidden = false
+}
+
+function cvVoiceDl(btn) {
+  var row = btn.closest('.cv-row')
+  var id = row ? row.getAttribute('data-id') : ''
+  if (id && typeof cvtDownload === 'function') cvtDownload(id, _cvId)
 }
 
 // 同时只播一条：正在播的先停掉，否则两条波形一起走，看着像同时响
@@ -1787,10 +1875,71 @@ function cvPlay(bubble) {
   _cvPlayTimer = setTimeout(cvStopPlay, secs * 1000)
 }
 
+// 真语音那一路。秒数仍是按字数估出来的那个数（不改），但**波形绑真实时长** ——
+// 绑估算值的话，显示 5" 的条实际播 8 秒，波形会提前走完停在那儿。
+// 代价是那个数字与波形走完的时刻可能对不上，两害相权，波形跟着声音走更不像故障
+function cvPlayAudio(bubble, data) {
+  cvStopPlay()
+
+  if (!_cvAudio) {
+    _cvAudio = new Audio()
+    _cvAudio.addEventListener('ended', cvStopPlay)
+  }
+
+  // CSP 拦着 data: 那一路，喂给 <audio> 的必须是 blob:，见 cvtPlayUrl()
+  var url = typeof cvtPlayUrl === 'function' ? cvtPlayUrl(data) : ''
+  if (!url) { showToast(CV_VOICE_BROKEN); cvPlay(bubble); return }
+
+  var secs = parseInt(bubble.getAttribute('data-secs'), 10) || CV_VOICE_MIN_S
+  // 属性赋值不是 addEventListener：这里每播一条都要换一个处理函数，攒着会一条条叠上去
+  _cvAudio.onplaying = function() {
+    var d = _cvAudio.duration
+    bubble.style.setProperty('--cv-play', (isFinite(d) && d > 0 ? d : secs) + 's')
+    void bubble.offsetHeight
+    bubble.classList.add('is-playing')
+  }
+
+  _cvAudioUrl = url
+  _cvAudio.src = url
+  _cvPlayEl = bubble
+
+  var p = _cvAudio.play()
+  if (p && p['catch']) {
+    p['catch'](function() {
+      // 被拒的消息是异步来的，这中间人可能已经点了别的语音条 ——
+      // 不认这一句的话，那一条刚起来的播放会被这里顺手停掉
+      if (_cvPlayEl !== bubble) return
+      cvStopPlay()
+
+      // 两种被拒分得清清楚楚：音频本身解不开的话，再点一百次也是这个结果，
+      // 只能回落模拟播放；说成「再点一次」是把人支到死路上
+      if (_cvAudio.error) {
+        showToast(CV_VOICE_BROKEN)
+        cvPlay(bubble)
+        return
+      }
+      // 生成 / 读盘绕了一趟异步，iOS 认为这一下已经不是用户点的了。
+      // 音频此刻已经在内存里，再点一次就是同步路径，那一次一定能响
+      showToast(CV_VOICE_AGAIN)
+    })
+  }
+}
+
 function cvStopPlay() {
   if (_cvPlayTimer) {
     clearTimeout(_cvPlayTimer)
     _cvPlayTimer = 0
+  }
+  if (_cvAudio) {
+    _cvAudio.onplaying = null
+    _cvAudio.pause()
+    // blob: 地址用完必须撤，不撤就是一份一直挂着的音频内存。
+    // 撤了之后 src 也得摘掉：留着一个已经失效的地址，下一次 load 只会报错
+    if (_cvAudioUrl) {
+      _cvAudio.removeAttribute('src')
+      URL.revokeObjectURL(_cvAudioUrl)
+      _cvAudioUrl = ''
+    }
   }
   if (!_cvPlayEl) return
   _cvPlayEl.classList.remove('is-playing')
@@ -2568,6 +2717,11 @@ function cvAiApply(id, plan) {
     showToast(CV_PUSH_FAIL)
     return
   }
+
+  // 这一轮里对方发的语音条现在就去合成（见 PROMPT/39）。放在落库之后、放消息之前：
+  // 合成要几秒，气泡该什么时候出来照旧由下面那个队列说了算，两件事互不等待。
+  // **只有这里会自动合成** —— 配置之前就有的那些历史语音不在 fresh 里，得点了才生成
+  if (typeof cvtAuto === 'function') cvtAuto(id, fresh)
 
   // cvRenderList() 画的是 _cvId 那条，人不在这条会话时调它会把别人的会话重画一遍还滚到底
   if (cvIsOpen(id)) {

@@ -1018,8 +1018,52 @@
   word-break: break-word;
   overflow-wrap: anywhere;
 }
-/* 展开状态记在气泡身上，文字块是它的相邻兄弟 —— 结构上两者必须紧挨着 */
-.cv-voice.is-open + .cv-voice-note { display: block; }
+/* 展开状态记在 .cv-voice-line 身上，文字块是它的相邻兄弟 —— 结构上两者必须紧挨着。
+ * 记在气泡上不行：气泡被那一行包起来之后，就不再与文字块相邻了 */
+.cv-voice-line.is-open + .cv-voice-note { display: block; }
+
+/* ===== 真语音：那一行与下载键 ===== */
+/* 见 PROMPT/39_语音条真播.md。气泡与下载键横着排，整行仍受 .cv-col 那 74% 管；
+ * 我方在右侧，键要落到气泡左边，否则它会顶到屏幕边上 */
+.cv-voice-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+.cv-row.is-me .cv-voice-line { flex-direction: row-reverse; }
+
+/* 只在这条真的存下过音频时才露出来，平时连位置都不占 */
+.cv-voice-dl {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--c-hint);
+  cursor: pointer;
+  transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+.cv-voice-dl[hidden] { display: none; }
+.cv-voice-dl re-icon { display: block; }
+.cv-voice-dl:active {
+  opacity: 0.5;
+  transform: scale(0.9);
+}
+
+/* 正在合成：播放键呼吸着，整条点不动（拦在 cvVoiceTap() 入口）。
+ * 不换图标 —— 换了就得在结构里多铺一枚只在这几秒露面的图 */
+@keyframes cv-voice-gen {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+.cv-voice-line.is-gen .cv-voice-key { animation: cv-voice-gen 1s ease-in-out infinite; }
+.cv-voice-line.is-gen .cv-voice { cursor: default; }
 
 /* ===== 译文 ===== */
 /* 见 PROMPT/21_聊天会话页.md §17。译文在正文**下面**、由一条实线隔开，仍在同一块里 ——
@@ -2515,6 +2559,14 @@
   .cv-voice-mic.is-on .cv-voice-mic-ring { animation: none; }
   .cv-voice-mic-ring { transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
   .cv-voice-mic:active .cv-voice-mic-ring { transform: none; }
+  /* 合成中的呼吸同理：它是「正在生成」的唯一反馈，去掉就成了点了没反应，
+   * 只把它换成一档不闪的压暗 */
+  .cv-voice-line.is-gen .cv-voice-key {
+    animation: none;
+    opacity: 0.45;
+  }
+  .cv-voice-dl { transition: opacity var(--dur) var(--ease); }
+  .cv-voice-dl:active { transform: none; }
   /* 转账卡收款后的压暗、提示行与金额下划线的深浅都直接落位，不做过渡 */
   .cv-pay-top,
   .cv-pay-hint,

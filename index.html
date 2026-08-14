@@ -61,7 +61,7 @@
        必须排在这两个之后 -->
   <link rel="stylesheet" href="css/chat/chat-main.css?v=1.7.0">
   <!-- chat-room.css 是聊天主页面的下一级，只写自己的差异，必须排在 chat-main.css 之后 -->
-  <link rel="stylesheet" href="css/chat/chat-room.css?v=2.14.0">
+  <link rel="stylesheet" href="css/chat/chat-room.css?v=2.15.0">
   <!-- chat-set.css 是会话页的下一级：复用 chat-main.css 的页壳与 setting-api.css 的
        分段卡槽 / 面板 / 分组小标题 / 开关，必须排在这两个之后 -->
   <link rel="stylesheet" href="css/chat/chat-set.css?v=1.2.0">
@@ -173,7 +173,7 @@
        孤儿图片认的是 asset-store.js 的 ASSET_PREFIX -->
   <script src="js/setting-data.js?v=1.4.2"></script>
   <!-- setting-data-io.js 用 setting-data.js 的 DS_MODULES / dsWalkBlobs / dsCollectRefs -->
-  <script src="js/setting-data-io.js?v=1.0.0"></script>
+  <script src="js/setting-data-io.js?v=1.1.0"></script>
   <script src="js/settings.js?v=1.11.0"></script>
   <script src="js/setting-api.js?v=1.4.0"></script>
   <!-- setting-image.js 必须排在 setting-api.js 之后：它复用那边的 apiKeyFieldHtml() /
@@ -195,7 +195,7 @@
   <script src="js/chat/chat-main.js?v=1.10.1"></script>
   <!-- chat-room.js 必须排在 chat-main.js 之后：会话页要用那边的
        ctFindContact() / ctFace() / ctMyAvatar() / ctRenderChats() 读同一份好友数据 -->
-  <script src="js/chat/chat-room.js?v=2.17.0"></script>
+  <script src="js/chat/chat-room.js?v=2.18.0"></script>
   <!-- chat-set.js 由会话页顶栏那颗 info 点开：要用 chat-main.js 的
        ctFindContact() / ctFace() 读同一份好友数据，必须排在它之后 -->
   <script src="js/chat/chat-set.js?v=1.6.0"></script>
@@ -213,6 +213,10 @@
        apiStr() / apiApplyRowCorners()，必须排在它之后。
        不读全局那份 voice.config —— 服务商按角色各选各的 -->
   <script src="js/chat/chat-set-voice.js?v=1.1.0"></script>
+  <!-- chat-voice-tts.js 把语音条接到真的 TTS：密钥读 setting-api.js 的 voice.config、
+       音色读 chat-set-voice.js 的 csvCast()、下载借 setting-data-io.js 的 dsioSave()，
+       落点全在 chat-room.js。三边都只在运行时互相调，排在这里只为顺序整齐 -->
+  <script src="js/chat/chat-voice-tts.js?v=1.0.0"></script>
   <!-- chat-wallet.js 由「我的」页点开，解析期不依赖 chat-main.js，排在它之后只为顺序整齐 -->
   <script src="js/chat/chat-wallet.js?v=1.2.0"></script>
   <!-- chat-fav.js 必须排在 chat-room.js 之后：收藏页要用那边的
