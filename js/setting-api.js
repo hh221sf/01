@@ -9,24 +9,20 @@ var API_TEMP_MAX = 2             // OpenAI 兼容接口的标准区间，存下�
 var API_TEMP_STEP = 0.1
 var API_TEMP_DEFAULT = 1
 
-var API_QUOTA_PER_DAY = 20       // 纯展示，没有接入就没有消耗，不做计数器
-var API_BUILTIN_DELAY = 420      // 内置清单是本地数据，走一遍假的加载态，以后换成真请求时 UI 不用改
+var API_QUOTA_PER_DAY = 50       // 内置渠道每天的次数，计数在本机，见 PROMPT/06
 var API_REQ_TIMEOUT = 12000
 var API_MODEL_LIMIT = 200        // 上游可能返回上千个 id，截断防止渲染爆炸
 
 var API_KEY_CONFIG = 'api.config'
 var API_KEY_PRESETS = 'api.presets'
+var API_KEY_QUOTA = 'api.quota'
 
-// 内置模型清单：本地数据，无网络请求。接入真实内置渠道时替换这里。
-var API_BUILTIN_MODELS = [
-  'qu-chat-standard',
-  'qu-chat-pro',
-  'qu-chat-long',
-  'qu-write-standard'
-]
+// 内置渠道：地址写死在这里，密钥在服务端，前端一个字都不带。
+// 跨域白名单只放行正式域名，本地起服务时拉模型必然失败，不是代码坏了
+var API_BUILTIN_BASE = 'https://clientnet.qwq-mo2860020.com/v1'
 
 var API_ICON_SIZE = 16
-var API_PICKER_SEARCH_MIN = 8    // 模型少于这个数就不显示搜索框，内置只有 4 个，挂个搜索框是噪音
+var API_PICKER_SEARCH_MIN = 8    // 模型少于这个数就不显示搜索框，挂个搜索框是噪音
 
 var _apiEl = null                // 页面根节点，建好后一直留在 DOM 里
 var _apiScrollEl = null
@@ -43,11 +39,11 @@ var _apiPresetsEl = null
 var _apiPresetEmptyEl = null
 var _apiPresetNewEl = null
 var _apiPresetNameEl = null
+var _apiQuotaNumEl = null        // 额度卡上那个数字，扣一次改一次
 
 var _apiCfg = null               // 归一化后的配置，页面里的唯一真相
 var _apiPresets = []
 var _apiModels = { builtin: [], custom: [] }
-var _apiTimer = null             // 内置假加载的计时器，全局唯一
 var _apiReqSeq = 0               // 请求序号，超时 / 竞态时用它判废
 var _apiConfirmId = ''           // 正在二次确认删除的预设 id
 var _apiConfirmTimer = null
@@ -111,6 +107,40 @@ function apiNormalizePresets(raw) {
     })
   }
   return out
+}
+
+// ===== 内置额度 =====
+// 计数只在本机，用户清了存储就回满 —— 真限额得由服务端做，见 PROMPT/06
+function apiQuotaDay() {
+  // 北京时间没有夏令时，直接推 8 小时再读 UTC 字段，比 Intl 稳
+  var d = new Date(Date.now() + 8 * 3600000)
+  return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate()
+}
+
+function apiQuotaState() {
+  var raw = storeGet(API_KEY_QUOTA, null)
+  var day = apiQuotaDay()
+  var used = raw && typeof raw === 'object' ? parseInt(raw.used, 10) : 0
+  if (!raw || raw.day !== day || !(used >= 0)) return { day: day, used: 0 }
+  return { day: day, used: used > API_QUOTA_PER_DAY ? API_QUOTA_PER_DAY : used }
+}
+
+function apiQuotaLeft() {
+  return API_QUOTA_PER_DAY - apiQuotaState().used
+}
+
+// 只在真的发出去并拿到 2xx 之后才叫，失败不扣
+function apiQuotaUse() {
+  var s = apiQuotaState()
+  if (s.used >= API_QUOTA_PER_DAY) return
+  s.used++
+  storeSet(API_KEY_QUOTA, s)
+  apiPaintQuota()
+}
+
+function apiPaintQuota() {
+  if (!_apiQuotaNumEl) return    // 页面还没建过，下次打开时自然是新值
+  _apiQuotaNumEl.textContent = apiQuotaLeft()
 }
 
 // ===== 建页面（只跑一次）=====
@@ -177,6 +207,7 @@ function buildApiPage() {
   _apiPresetEmptyEl = el.querySelector('.api-empty')
   _apiPresetNewEl = el.querySelector('.api-preset-new')
   _apiPresetNameEl = el.querySelector('.api-preset-new input')
+  _apiQuotaNumEl = el.querySelector('.api-quota-num')
 
   var tabBtns = el.querySelectorAll('.api-tab')
   _apiTabBtns = []
@@ -260,7 +291,7 @@ function apiBuiltinPanelHtml() {
            '<div class="api-card">' +
              '<div class="api-quota-main">' +
                '<span class="api-quota-num">' + API_QUOTA_PER_DAY + '</span>' +
-               '<span class="api-quota-unit">次 / 天</span>' +
+               '<span class="api-quota-unit">次可用 · 每天 ' + API_QUOTA_PER_DAY + ' 次</span>' +
              '</div>' +
              '<div class="api-quota-hint">北京时间 00:00 重置</div>' +
            '</div>' +
@@ -546,32 +577,26 @@ function apiApplyRowCorners(rows) {
   if (last) last.classList.add('is-last')
 }
 
-// ===== 拉取：内置（本地清单 + 假加载）=====
-function apiFetchBuiltin(btn) {
-  if (_apiTimer !== null) return
-  btn.classList.add('is-loading')
-
-  // 这里以后换成真接口时，只要把 setTimeout 换成请求回调，UI 一行都不用改
-  _apiTimer = setTimeout(function() {
-    _apiTimer = null
-    btn.classList.remove('is-loading')
-    _apiModels.builtin = API_BUILTIN_MODELS.slice()
-    // 拉完直接开弹窗，不再弹「已拉取 N 个」的横幅 —— 弹窗本身就是反馈
-    apiOpenModelPicker('builtin')
-  }, API_BUILTIN_DELAY)
-}
-
-// ===== 拉取：默认（真实请求）=====
+// ===== 拉取模型 =====
 // 用户会粘贴 https://x.com、https://x.com/ 和 https://x.com/v1 三种写法
 function apiModelsUrl(base) {
   var b = String(base || '').trim().replace(/\/+$/, '')
   return /\/v1$/.test(b) ? b + '/models' : b + '/v1/models'
 }
 
+// 内置渠道不填地址也不填密钥，其余与默认分页共用同一条通路
+function apiFetchBuiltin(btn) {
+  apiLoadModels(btn, 'builtin', API_BUILTIN_BASE, '')
+}
+
 function apiFetchModels(btn) {
   var base = _apiBaseEl ? _apiBaseEl.value.trim() : ''
   var key = _apiKeyEl ? _apiKeyEl.value.trim() : ''
   if (!base) { showToast('请先填写 Base URL'); return }
+  apiLoadModels(btn, 'custom', base, key)
+}
+
+function apiLoadModels(btn, scope, base, key) {
   if (btn.classList.contains('is-loading')) return
 
   btn.classList.add('is-loading')
@@ -586,12 +611,17 @@ function apiFetchModels(btn) {
     done = true
     btn.classList.remove('is-loading')
     if (err) { showToast(err, 2600); return }
-    _apiModels.custom = list
-    apiOpenModelPicker('custom')
+    _apiModels[scope] = list
+    apiOpenModelPicker(scope)
   }
 
+  // 内置那条地址是写死的，让用户去查地址没有意义
+  var builtin = scope === 'builtin'
+
   // fetch 自己没有超时，地址不通时按钮会永远转圈
-  setTimeout(function() { finish('拉取超时，请检查 Base URL') }, API_REQ_TIMEOUT)
+  setTimeout(function() {
+    finish(builtin ? '拉取超时，请稍后再试' : '拉取超时，请检查 Base URL')
+  }, API_REQ_TIMEOUT)
 
   var headers = { Accept: 'application/json' }
   if (key) headers.Authorization = 'Bearer ' + key
@@ -622,7 +652,7 @@ function apiFetchModels(btn) {
     finish(null, list)
   })['catch'](function() {
     // 浏览器直连拿不到区分度：跨域被拦和网络不通都是同一个不带状态码的 TypeError
-    finish('拉取失败：请检查地址，或该服务未开放跨域')
+    finish(builtin ? '内置渠道连不上，请检查网络后重试' : '拉取失败：请检查地址，或该服务未开放跨域')
   })
 }
 
@@ -810,6 +840,7 @@ function openApiPage() {
   apiClosePresetName()
   apiCloseModelPicker()          // 上次留下的弹窗不能带进新一次打开
   apiRenderPresets()
+  apiPaintQuota()                // 额度是聊天那边扣的，每次打开都得重读
   if (_apiScrollEl) _apiScrollEl.scrollTop = 0
 
   _apiEl.setAttribute('aria-hidden', 'false')

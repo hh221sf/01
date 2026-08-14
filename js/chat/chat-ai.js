@@ -13,7 +13,8 @@
 // 提示词一个字都不在这里拼：全文由 preset.js 的 psAssemble() 按当前使用中的预设拼出来。
 // 想改角色读到什么，去预设页改，不要在这里加段落 —— 加了就会有两套走形的实现。
 //
-// 依赖：store.js、home.js（showToast）、setting-api.js（apiNormalizeConfig / API_KEY_CONFIG）、
+// 依赖：store.js、home.js（showToast）、
+//       setting-api.js（apiNormalizeConfig / API_KEY_CONFIG / API_BUILTIN_BASE / apiQuotaLeft / apiQuotaUse）、
 //       preset.js（psAssemble）、ai-inbox.js（aiInboxTakeAll）、
 //       chat-main.js（ctFindContact / ctLoad / ctRefreshChars）、chat-room.js（cvList / cvAiLand）。
 // 除了开机清信箱那一路，其余全部在**点下去那一刻**才用到。
@@ -24,7 +25,7 @@ var AI_MSG_MAX = 8               // §4.2 第 1 条：一轮最多 8 条消息
 
 // 失败一律说清楚，绝不塞一条兜底文字冒充回复
 var AI_NO_MODEL = '先去设置里配好模型'
-var AI_NO_BUILTIN = '内置渠道还没接通，先在 API 设置里换成自定义'
+var AI_NO_QUOTA = '内置额度今天用完了，北京时间 00:00 重置'
 var AI_NO_PRESET = '先去预设里留一份能用的预设'
 var AI_NET_FAIL = '回复失败，网络没连上'
 var AI_HTTP_FAIL = '回复失败'
@@ -61,16 +62,21 @@ function cvAiNormalizeJobs(raw) {
     if (!Object.prototype.hasOwnProperty.call(raw, id)) continue
     var j = raw[id]
     if (!j || typeof j !== 'object' || typeof j.jobId !== 'string' || !j.jobId) continue
-    out[id] = { jobId: j.jobId, at: typeof j.at === 'number' ? j.at : 0, via: j.via === 'sw' ? 'sw' : 'page' }
+    out[id] = {
+      jobId: j.jobId,
+      at: typeof j.at === 'number' ? j.at : 0,
+      via: j.via === 'sw' ? 'sw' : 'page',
+      builtin: j.builtin === true      // 走内置渠道的那一轮，成了才扣额度
+    }
   }
   return out
 }
 
-function cvAiJobAdd(contactId, via) {
+function cvAiJobAdd(contactId, via, builtin) {
   var jobs = cvAiJobs()
   _cvAiNo++
   var jobId = 'j' + Date.now() + '-' + _cvAiNo
-  jobs[contactId] = { jobId: jobId, at: Date.now(), via: via }
+  jobs[contactId] = { jobId: jobId, at: Date.now(), via: via, builtin: builtin === true }
   _cvAiLive[jobId] = true
   storeSet(AI_JOBS_KEY, jobs)
   return jobId
@@ -89,17 +95,25 @@ function cvAiBusy(contactId) {
 }
 
 // ===== 拦在前面的检查（§1）=====
-// 返回 { err } 或 { url, key, model, temperature }
+// 返回 { err } 或 { url, key, model, temperature, builtin }
 function cvAiEndpoint() {
   if (typeof apiNormalizeConfig !== 'function' || typeof API_KEY_CONFIG !== 'string') {
     return { err: AI_NO_MODEL }
   }
   var cfg = apiNormalizeConfig(storeGet(API_KEY_CONFIG, null))
 
-  // 内置渠道现在只有一份本地模型清单，没有真实地址（setting-api.js 的 API_BUILTIN_MODELS）。
-  // 接通之前这里必须说清楚，不能假装发得出去
+  // 内置渠道：地址写死、密钥在服务端，这边只带模型。额度在本机记账，见 PROMPT/06
   if (cfg.tab !== 'custom') {
-    return { err: cfg.builtin.model ? AI_NO_BUILTIN : AI_NO_MODEL }
+    var b = cfg.builtin
+    if (!b.model) return { err: AI_NO_MODEL }
+    if (apiQuotaLeft() <= 0) return { err: AI_NO_QUOTA }
+    return {
+      url: cvAiChatUrl(API_BUILTIN_BASE),
+      key: '',
+      model: b.model,
+      temperature: b.temperature,
+      builtin: true
+    }
   }
 
   var c = cfg.custom
@@ -108,7 +122,8 @@ function cvAiEndpoint() {
     url: cvAiChatUrl(c.baseUrl),
     key: c.apiKey,
     model: c.model,
-    temperature: c.temperature
+    temperature: c.temperature,
+    builtin: false
   }
 }
 
@@ -134,7 +149,7 @@ function cvAiReply(contactId) {
   var built = psAssemble({ charId: c.charId, contactId: contactId, msgs: msgs })
 
   var sw = cvAiSw()
-  var jobId = cvAiJobAdd(contactId, sw ? 'sw' : 'page')
+  var jobId = cvAiJobAdd(contactId, sw ? 'sw' : 'page', ep.builtin)
 
   // 页内那一路：fetch 自己没有超时，地址不通时魔法棒会一直压着。
   // 计时器压在取图之前起算：图在 IndexedDB 里，这一段同样可能卡住。
@@ -148,7 +163,7 @@ function cvAiReply(contactId) {
     var payload = cvAiMessages(built, shots)
     if (!payload.length) { cvAiSettle(contactId, jobId, { err: AI_NO_PRESET }); return }
 
-    // 不发 response_format：这是自定义渠道，对面可能是任何一家 OpenAI 兼容实现，
+    // 不发 response_format：两条渠道对面都可能是任何一家 OpenAI 兼容实现，
     // 不认这个字段的会直接 400。JSON 由提示词要求，解析那一步再兜一次底
     var body = JSON.stringify({
       model: ep.model,
@@ -185,13 +200,13 @@ function cvAiPost(sw, jobId, contactId, ep, body) {
 
 // 页内直发。与 SW 那一路存进信箱的是同一个形状，好让 cvAiHandle() 只有一份
 function cvAiFetch(jobId, contactId, ep, body) {
+  var headers = { 'Content-Type': 'application/json', Accept: 'application/json' }
+  // 内置渠道没有 key，空着也别发这个头 —— 有的网关见到 'Bearer ' 会当成无效凭证
+  if (ep.key) headers.Authorization = 'Bearer ' + ep.key
+
   fetch(ep.url, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: 'Bearer ' + ep.key
-    },
+    headers: headers,
     body: body
   }).then(function(res) {
     return res.text().then(function(text) {
@@ -213,6 +228,9 @@ function cvAiSettle(contactId, jobId, res) {
 
   cvAiJobDel(contactId)
   delete _cvAiLive[jobId]
+
+  // 扣额度只认真的发出去并回了 2xx 的那一轮：超时、断网、判死一律不扣
+  if (job.builtin && res.ok) apiQuotaUse()
 
   if (typeof res.err === 'string') { cvAiLand(contactId, res.err, null); return }
   cvAiHandle(contactId, res)

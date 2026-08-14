@@ -25,7 +25,7 @@ var DS_MODULES = [
   ], blob: [] },
 
   { id: 'config', label: '设置与接口', kv: [
-    'api.config', 'api.presets', 'voice.config', 'image.config',
+    'api.config', 'api.presets', 'api.quota', 'voice.config', 'image.config',
     'font.config', 'theme.config', 'mcp.servers', 'mcp.oauth.clients'
   ], blob: ['font.'] },
 

@@ -50,13 +50,13 @@ function aiSend(job) {
     // 兜一个默认值：换代那一下，旧页面发来的消息里可能还没有这个字段
     setTimeout(function() { settle({ ok: false, status: 0, text: '' }) }, job.timeout || 60000)
 
+    var headers = { 'Content-Type': 'application/json', Accept: 'application/json' }
+    // 内置渠道没有 key，空着就别发这个头（与 chat-ai.js 的页内直发同一条规矩）
+    if (job.key) headers.Authorization = 'Bearer ' + job.key
+
     fetch(job.url, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        Authorization: 'Bearer ' + job.key
-      },
+      headers: headers,
       body: job.body
     }).then(function(res) {
       return res.text().then(function(text) {
