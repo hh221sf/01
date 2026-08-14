@@ -1,0 +1,132 @@
+/* ===== 语音克隆页 ===== */
+/* 设计与理由见 PROMPT/38_角色语音克隆页.md
+ * 页壳借 .ct-page 的变量、底色与滑入，顶栏借 setting-api.css 的 .api-header /
+ * .api-back，分组小标题借 .api-section-label，滑块借 .api-slider / .api-range，
+ * 服务商三行借 .voice-opt，行与开关借 chat-set.css 的 .cs-list / .cs-row，
+ * 弹窗借 .api-modal，本文件只写自己的部分。
+ * 本文件禁止出现 backdrop-filter 和 will-change，滑入只动 transform。
+ * 颜色一律取 base.css 已有变量，本页不写十六进制。 */
+.csv-page {
+  /* 这三条只定义在 .api-page 上，借它的控件就得把它们补齐：
+   * 少一条不会报错，只会让那一类控件悄悄塌成默认高度 */
+  --card-pad: 16px;              /* .api-slider 的左右内边距 */
+  --field-h: 48px;               /* .api-field-box */
+  --btn-h: 46px;                 /* .api-btn */
+
+  z-index: 13;                   /* 从会话设置页（12）点进来，与另外三个二级页同一层 */
+}
+
+.csv-page .ct-body {
+  /* 借来的那批控件默认吃 --card-bg（--c-surface-2 / #ededed），那是给 .api-page
+   * 那种「页面底浅、卡片深」的页配的。本页是 .ct-page 一族，页面底是白的，
+   * chat-main.css 顶上写着这一族的规矩：白底上的灰块要浅，深了会压过内容。
+   * 所以整块换成行用的那两档灰，与「启用语音」那一行同色。
+   * 只压在 .ct-body 上：弹窗是它的兄弟，那张白卡片里的行仍要深一档才衬得出来 */
+  --card-bg: var(--ct-fill);
+  --press-bg: var(--ct-fill-press);
+
+  padding-bottom: calc(28px + var(--sab));
+}
+
+/* 输入框那一条把灰写死了，不走 --card-bg，只能单独再压一次 */
+.csv-page .ct-body .api-field-box { background: var(--ct-fill); }
+
+/* 关掉总开关时底下整块压暗且点不动。保存按钮不在这块里 ——
+ * 「关掉」本身也是一次要存下去的改动 */
+.csv-page.is-off .csv-rest {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+/* ===== 音色来源 ===== */
+/* 两档互斥的小切换。不用 .api-tabs 那套带滑块的：那是整页级别的分页，
+ * 摆在一个分组里体量太大 */
+.csv-src {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--r-pill);
+  background: var(--card-bg);
+}
+
+.csv-src-btn {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  border-radius: var(--r-pill);
+  font-size: var(--row-value-size);
+  color: var(--c-sub);
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+/* 选中那颗取 --c-bg：槽底已经是 --ct-fill 了，再用同一档灰等于没有选中态。
+ * 全站的卡槽滑块与开关滑钮都靠这个变量顶出来，见 base.css 顶上那条 */
+.csv-src-btn.is-active {
+  background: var(--c-bg);
+  font-weight: var(--row-name-weight);
+  color: var(--c-text);
+}
+
+.csv-src-panel { display: none; }
+.csv-src-panel.is-active {
+  display: block;
+  margin-top: 10px;
+}
+
+/* 预置清单空着时那一行按不动，压暗表示「不是你点不对，是还没有」 */
+.csv-pick-row:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.csv-empty,
+.csv-hint {
+  margin-top: 10px;
+  padding: 0 6px;
+  font-size: var(--row-value-size);
+  line-height: 1.5;
+  color: var(--c-hint);
+}
+
+/* ===== 参数 ===== */
+.csv-param-panel { display: none; }
+.csv-param-panel.is-active { display: block; }
+
+.csv-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: var(--card-gap);
+}
+
+/* 面板里每一块之间留一条与组内相邻同宽的缝。
+ * 写成「除第一个之外」而不是点名某几行 —— 点名的话，往后调一次顺序
+ * 就得回来改这里，而漏改只是缝没了，不报错也不显眼 */
+.csv-param-panel > * + * { margin-top: var(--card-gap); }
+/* .api-row 自带 10px 上边距。它现在排在头一个，不清掉的话
+ * MiniMax 这块会比 ElevenLabs 那块整体低一截 */
+.csv-param-panel > :first-child { margin-top: 0; }
+
+/* ===== 弹窗里的一行 ===== */
+/* .api-model 原本只有一行字，音色多一行说明，把文字那一列拎出来竖排 */
+.csv-choice-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.csv-choice-sub {
+  font-size: var(--row-value-size);
+  line-height: 1.3;
+  color: var(--c-sub);
+}
+
+/* ===== 页脚 ===== */
+.csv-note {
+  margin-top: 24px;
+  padding: 0 8px;
+  text-align: center;
+  font-size: var(--row-value-size);
+  line-height: 1.5;
+  color: var(--c-hint);
+}

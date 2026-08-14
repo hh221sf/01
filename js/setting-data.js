@@ -17,7 +17,8 @@
 var DS_MODULES = [
   { id: 'chat', label: '聊天', kv: [
     'chat.account', 'chat.contacts', 'chat.messages', 'chat.favorites',
-    'chat.ai.jobs', 'chat.face.skin', 'chat.wall.skin', 'chat.bubble.skin'
+    'chat.ai.jobs', 'chat.face.skin', 'chat.wall.skin', 'chat.bubble.skin',
+    'chat.voice.cast'
   ], blob: [] },
 
   { id: 'role', label: '角色与设定', kv: [

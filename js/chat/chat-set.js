@@ -37,7 +37,7 @@ var CS_BASIC_GROUPS = [
   {
     label: 'Voice',
     rows: [
-      { kind: 'go', icon: 'headphones-sound', name: 'MINIMAX 语音克隆',
+      { kind: 'go', icon: 'headphones-sound', name: '语音克隆', act: 'cs-voice',
         desc: '角色配置专属声音' }
     ]
   },
@@ -88,7 +88,7 @@ var CS_TABS = [
   { id: 'memory', name: '记忆' }
 ]
 
-var CS_NOTE = '除「头像显示」「聊天背景」「气泡显示」外，其余各项暂未接通'
+var CS_NOTE = '除「语音克隆」「头像显示」「聊天背景」「气泡显示」外，其余各项暂未接通'
 
 // ===== 美化三个二级页的预览样例 =====
 // 「头像显示」「聊天背景」「气泡显示」共用这一段对话：三处各写一份的话，
@@ -267,6 +267,7 @@ function csTap(e) {
   if (name === 'cs-face') { openChatSetAvatarPage(_csId); return }
   if (name === 'cs-wall') { openChatSetWallPage(_csId); return }
   if (name === 'cs-bubble') { openChatSetBubblePage(_csId); return }
+  if (name === 'cs-voice') { openChatSetVoicePage(_csId); return }
   if (name === 'cs-todo') { showToast(act.getAttribute('data-name') + CS_TODO_SUFFIX); return }
 }
 
@@ -385,6 +386,7 @@ function csHideNow() {
   csaHideNow()
   cswHideNow()
   csbHideNow()
+  csvHideNow()
   if (!_csEl) return
   _csEl.classList.add('is-swap')
   _csEl.classList.remove('show')

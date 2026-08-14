@@ -75,6 +75,9 @@
        setting-api.css，色块借的是 beautify.css 的 .bt-sw ——
        那一份排在本文件之后，本文件里要盖它的都写成了两个类名 -->
   <link rel="stylesheet" href="css/chat/chat-set-bubble.css?v=1.0.1">
+  <!-- chat-set-voice.css 与它们同级：滑块 / 输入框 / 按钮 / 弹窗全部来自 setting-api.css，
+       行与开关来自 chat-set.css，必须排在这两个之后 -->
+  <link rel="stylesheet" href="css/chat/chat-set-voice.css?v=1.1.0">
   <!-- chat-wallet.css 同样是下一级：复用 chat-main.css 的页壳与「我的」列表行，
        必须排在它之后 -->
   <link rel="stylesheet" href="css/chat/chat-wallet.css?v=1.2.0">
@@ -168,7 +171,7 @@
   <script src="js/setting-privacy.js?v=1.0.0"></script>
   <!-- setting-data.js 要排在 store.js 与 asset-store.js 之后：统计走 storeKeys() / storeBlobBatch()，
        孤儿图片认的是 asset-store.js 的 ASSET_PREFIX -->
-  <script src="js/setting-data.js?v=1.4.1"></script>
+  <script src="js/setting-data.js?v=1.4.2"></script>
   <!-- setting-data-io.js 用 setting-data.js 的 DS_MODULES / dsWalkBlobs / dsCollectRefs -->
   <script src="js/setting-data-io.js?v=1.0.0"></script>
   <script src="js/settings.js?v=1.11.0"></script>
@@ -195,7 +198,7 @@
   <script src="js/chat/chat-room.js?v=2.17.0"></script>
   <!-- chat-set.js 由会话页顶栏那颗 info 点开：要用 chat-main.js 的
        ctFindContact() / ctFace() 读同一份好友数据，必须排在它之后 -->
-  <script src="js/chat/chat-set.js?v=1.5.0"></script>
+  <script src="js/chat/chat-set.js?v=1.6.0"></script>
   <!-- chat-set-avatar.js 由会话设置页「美化 → 头像显示」点开：会话页反过来要用这里的
        csaSides() 决定头像怎么摆，两边只在运行时互相调，与解析顺序无关。
        预览那段样例对话走 chat-set.js 的 csPvList()，三个美化页共用一份 -->
@@ -206,6 +209,10 @@
   <!-- chat-set-bubble.js 由会话设置页「美化 → 气泡显示」点开：会话页反过来要用这里的
        csbOne() / csbVarStyle() 拼那串气泡变量，色板借 beautify.js 的 BEAUTY_SWATCHES -->
   <script src="js/chat/chat-set-bubble.js?v=1.0.2"></script>
+  <!-- chat-set-voice.js 由会话设置页「基础 → 语音克隆」点开：要用 setting-api.js 的
+       apiStr() / apiApplyRowCorners()，必须排在它之后。
+       不读全局那份 voice.config —— 服务商按角色各选各的 -->
+  <script src="js/chat/chat-set-voice.js?v=1.1.0"></script>
   <!-- chat-wallet.js 由「我的」页点开，解析期不依赖 chat-main.js，排在它之后只为顺序整齐 -->
   <script src="js/chat/chat-wallet.js?v=1.2.0"></script>
   <!-- chat-fav.js 必须排在 chat-room.js 之后：收藏页要用那边的
