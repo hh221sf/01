@@ -306,6 +306,8 @@ function openApp(appId) {
     return
   }
   if (appId === 'preset') {
+    // 线上只留图标不给进，本地调试照常打开（IS_LOCAL 见 api-base.js）
+    if (!IS_LOCAL) return
     openPresetPage()              // preset.js 提供
     return
   }

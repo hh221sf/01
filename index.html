@@ -134,7 +134,7 @@
   </div>
 
   <!-- api-base.js 必须排在 app-auth.js 之前：后者一加载就用 apiUrl() 发请求 -->
-  <script src="js/api-base.js?v=1.0.0"></script>
+  <script src="js/api-base.js?v=1.1.0"></script>
   <!-- app-auth.js 必须排在所有模块最前：它一加载就发 /api/auth/me，
        boot.js 的 startBoot() 要等它确认过登录态（方案 §6.2） -->
   <script src="auth/app-auth.js?v=1.1.0"></script>
@@ -150,7 +150,7 @@
   <script src="js/home-layout.js?v=1.5.0"></script>
   <!-- home-widgets.js 必须排在 home-layout.js 之后：归一化存档时要调 homeWidgetTypeExists() -->
   <script src="js/home-widgets.js?v=1.6.0"></script>
-  <script src="js/home.js?v=1.12.0"></script>
+  <script src="js/home.js?v=1.12.1"></script>
   <!-- home-drag.js 必须排在 home.js 之后：每帧让位后要调 homeRenderDesktop() 重排 -->
   <script src="js/home-drag.js?v=1.1.0"></script>
   <!-- home-widget-edit.js 只在点组件时调用，没有解析期依赖；它用 home-widgets.js 的

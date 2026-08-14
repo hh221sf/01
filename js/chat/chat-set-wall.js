@@ -173,7 +173,7 @@ function cswPageHtml() {
            '<div class="csw-pick">' +
              '<div class="csw-shot">' +
                '<img class="csw-shot-img" alt="" hidden>' +
-               '<span class="csw-shot-tip">还没有背景图</span>' +
+               '<span class="csw-shot-tip">背景图预览</span>' +
              '</div>' +
              '<div class="csw-pick-side">' +
                '<button class="api-btn api-btn-primary" type="button" data-act="csw-pick">' +
@@ -182,7 +182,7 @@ function cswPageHtml() {
                '<button class="api-btn" type="button" data-act="csw-drop">' +
                  '<re-icon icon="trash6" size="18"></re-icon><span>移除背景</span>' +
                '</button>' +
-               '<div class="csw-pick-hint">图片等比缩到 ' + ASSET_MAX_SIDE + 'px 内保存，铺满时长边会被裁掉。</div>' +
+               '<div class="csw-pick-hint">图片等比缩到 ' + ASSET_MAX_SIDE + 'px 内保存。</div>' +
              '</div>' +
              '<input class="csw-file" type="file" accept="image/*" hidden>' +
            '</div>' +

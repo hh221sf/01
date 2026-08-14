@@ -27,7 +27,7 @@ var PS_BLOCK_DEFAULT = '未命名段落'
 var PS_ICON_SIZE = 16
 var PS_UNSET = '未填写'
 
-// §4.8 / §4.9 的两个上限，改这里两处同步
+// §4.7 / §4.8 的两个上限，改这里两处同步
 var PS_WORLD_MAX = 24
 var PS_HISTORY_MAX = 24
 
@@ -664,7 +664,7 @@ function psRecent(msgs) {
   return msgs.slice(msgs.length - PS_HISTORY_MAX)
 }
 
-// ===== 世界书（《28》§4.8）=====
+// ===== 世界书（《28》§4.7）=====
 // 一本书一段。一条都没命中就整段不发 —— 段落表里那一条摆在那儿，
 // 「这本书没命中」和「忘了拼世界书」在页面上分得清，不用再靠一句「无启用条目。」去区分
 function psBookText(bookId, world) {
@@ -747,7 +747,7 @@ function psEntryTitle(e, i) {
   return '条目' + (n < 10 ? '0' + n : n)
 }
 
-// ===== 最近对话（《28》§4.9）=====
+// ===== 最近对话（《28》§4.8）=====
 function psHistoryText(msgs, tokens, shotMap) {
   var head = '最近对话：'
   var list = psRecent(msgs || [])
@@ -820,7 +820,7 @@ function psPaySt(m) {
   return '等{{user}}收下或退回'
 }
 
-// ===== 本次生成任务（《28》§4.10）=====
+// ===== 本次生成任务（《28》§4.9）=====
 // 会话一条消息都没有时走「主动开口」那一支 —— 那就是加了好友之后第一次开口
 function psTaskText(msgs) {
   var list = msgs || []
