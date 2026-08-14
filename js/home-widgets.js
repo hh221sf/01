@@ -8,7 +8,26 @@ var WEEKDAY_CN = ['周日', '周一', '周二', '周三', '周四', '周五', '�
 
 function pad2(n) { return (n < 10 ? '0' : '') + n }
 
+// ===== 出厂内容 =====
+// 必须定义在 HOME_WIDGET_TYPES 之前：下面 edit 表里的 def 是解析期就要取到的值，
+// 写在后面拿到的是 undefined。
+// 改这里即刻生效，不用清 home.widgets —— 组件只有被用户改过的字段才会写进 config
+var POLAROID_PHOTO = 'icon/ava/00.jpg'
+
+var DIARY_AVATAR = 'icon/ava/00.jpg'
+var DIARY_DEFAULT_TITLE = '⁺°.Cookie Diary'
+var DIARY_DEFAULT_HANDLE = '吃一口曲奇'
+
+var CHATBOX_MSG_IN = '我說許願天使降臨'
+var CHATBOX_MSG_OUT = '所以我出現了'
+var CHATBOX_PLACEHOLDER = 'Love is always stronger than pain'
+var CHATBOX_AVATAR = 'icon/ava/00.jpg'
+
 // mount 只在结构变化时跑；tick 每秒只改文本，不动 DOM 结构（重排会打断拖拽动画）
+//
+// edit 是「点组件弹出的编辑表单」的字段表，home-widget-edit.js 照它生成控件：
+//   type: 'image' 走头像弹窗，'text' 是单行输入框；def 是留空时回落的出厂值。
+// 加字段只要往 edit 里添一条、再在 mount 里用 v.<key>，弹窗那边不用改。
 var HOME_WIDGET_TYPES = {
   // 拍立得 2x2：别针 + 双层相纸，纯装饰。
   // bare 表示不要外层那块玻璃底 —— 它要的就是「纸直接贴在桌面上」
@@ -16,14 +35,18 @@ var HOME_WIDGET_TYPES = {
     name: '拍立得',
     size: '2x2',
     bare: true,
-    mount: function (el) {
+    edit: [
+      { key: 'photo', type: 'image', label: '照片', def: POLAROID_PHOTO }
+    ],
+    mount: function (el, widget) {
+      var v = homeWidgetValues(widget)
       el.innerHTML =
         '<div class="wg-pola">' +
           '<div class="wg-pola-stack">' +
             '<div class="wg-pola-back"></div>' +
             '<div class="wg-pola-card">' +
               '<div class="wg-pola-photo">' +
-                '<img src="' + POLAROID_PHOTO + '" alt="">' +
+                '<img src="' + escapeHtml(v.photo) + '" alt="">' +
               '</div>' +
             '</div>' +
             // 别针压在相纸之上，探出顶边
@@ -41,15 +64,18 @@ var HOME_WIDGET_TYPES = {
   },
 
   // 日记卡片 2x4：左上时间 + 右上日期，中间圆形头像，下面标题与昵称。
-  // 头像点一下换图（复用 avatar-picker.js 的单例），存在自己的 config 里。
+  // 时间和日期每秒自刷，不进 edit 表。
   calendar: {
     name: '日记卡片',
     size: '2x4',
     live: true,
+    edit: [
+      { key: 'avatar', type: 'image', label: '头像', def: DIARY_AVATAR },
+      { key: 'title', type: 'text', label: '标题', def: DIARY_DEFAULT_TITLE },
+      { key: 'handle', type: 'text', label: '昵称', def: DIARY_DEFAULT_HANDLE }
+    ],
     mount: function (el, widget) {
-      var cfg = (widget && widget.config) || {}
-      var title = cfg.title || DIARY_DEFAULT_TITLE
-      var handle = cfg.handle || DIARY_DEFAULT_HANDLE
+      var v = homeWidgetValues(widget)
       el.innerHTML =
         '<div class="wg-diary">' +
           '<div class="wg-diary-top">' +
@@ -60,10 +86,10 @@ var HOME_WIDGET_TYPES = {
             '<b class="wg-diary-date" data-diary-date>--</b>' +
           '</div>' +
           '<div class="wg-diary-avatar">' +
-            '<img class="wg-diary-img" src="' + DIARY_AVATAR + '" alt="">' +
+            '<img class="wg-diary-img" src="' + escapeHtml(v.avatar) + '" alt="">' +
           '</div>' +
-          '<div class="wg-diary-title">' + escapeHtml(title) + '</div>' +
-          '<div class="wg-diary-handle">@' + escapeHtml(handle) + '</div>' +
+          '<div class="wg-diary-title">' + escapeHtml(v.title) + '</div>' +
+          '<div class="wg-diary-handle">@' + escapeHtml(v.handle) + '</div>' +
         '</div>'
     },
     tick: function (el) {
@@ -77,23 +103,31 @@ var HOME_WIDGET_TYPES = {
     }
   },
 
-  // 聊天示意 2x4：来信气泡 / 去信气泡 / 小菜单 / 输入栏，四层平铺。
-  // 纯装饰，不接聊天数据、没有可点区域；文案在 CHATBOX_* 三个常量里。
+  // 韩系对话 2x4：来信气泡 / 去信气泡 / 小菜单 / 输入栏，四层平铺。
+  // 纯装饰，不接聊天数据；菜单的 Paste / Share 和三颗爱心是版式的一部分，不做成可改。
   // 同样是 bare —— 四层元素各自带白底，再套一块玻璃会糊成一坨
   chatbox: {
-    name: '聊天示意',
+    name: '韩系对话',
     size: '2x4',
     bare: true,
-    mount: function (el) {
+    edit: [
+      { key: 'avatarIn', type: 'image', label: '对方头像', def: CHATBOX_AVATAR },
+      { key: 'avatarOut', type: 'image', label: '我方头像', def: CHATBOX_AVATAR },
+      { key: 'msgIn', type: 'text', label: '对方气泡', def: CHATBOX_MSG_IN },
+      { key: 'msgOut', type: 'text', label: '我方气泡', def: CHATBOX_MSG_OUT },
+      { key: 'placeholder', type: 'text', label: '输入栏', def: CHATBOX_PLACEHOLDER }
+    ],
+    mount: function (el, widget) {
+      var v = homeWidgetValues(widget)
       el.innerHTML =
         '<div class="wg-chat">' +
           '<div class="wg-chat-row">' +
-            chatboxAvatarHtml() +
-            '<span class="wg-chat-bubble">' + escapeHtml(CHATBOX_MSG_IN) + '</span>' +
+            chatboxAvatarHtml(v.avatarIn) +
+            '<span class="wg-chat-bubble">' + escapeHtml(v.msgIn) + '</span>' +
           '</div>' +
           '<div class="wg-chat-row is-out">' +
-            '<span class="wg-chat-bubble">' + escapeHtml(CHATBOX_MSG_OUT) + '</span>' +
-            chatboxAvatarHtml() +
+            '<span class="wg-chat-bubble">' + escapeHtml(v.msgOut) + '</span>' +
+            chatboxAvatarHtml(v.avatarOut) +
           '</div>' +
           '<div class="wg-chat-row">' +
             '<span class="wg-chat-menu">' +
@@ -122,7 +156,7 @@ var HOME_WIDGET_TYPES = {
           '</div>' +
           '<div class="wg-chat-input">' +
             chatboxHeartHtml(false) +
-            '<span class="wg-chat-field">' + escapeHtml(CHATBOX_PLACEHOLDER) + '</span>' +
+            '<span class="wg-chat-field">' + escapeHtml(v.placeholder) + '</span>' +
             chatboxHeartHtml(true) +
             chatboxHeartHtml(false) +
           '</div>' +
@@ -131,15 +165,9 @@ var HOME_WIDGET_TYPES = {
   }
 }
 
-// 三条文案改这里刷新即生效，不用清 home.widgets（config 里从来不写这几项）
-var CHATBOX_MSG_IN = '我說許願天使降臨'
-var CHATBOX_MSG_OUT = '所以我出現了'
-var CHATBOX_PLACEHOLDER = 'Love is always stronger than pain'
-var CHATBOX_AVATAR = 'icon/ava/00.jpg'
-
-// 虚线框里一张头像，两条气泡共用同一张图
-function chatboxAvatarHtml() {
-  return '<span class="wg-chat-ava"><img src="' + CHATBOX_AVATAR + '" alt=""></span>'
+// 两条气泡各自一张头像，出厂时是同一张
+function chatboxAvatarHtml(src) {
+  return '<span class="wg-chat-ava"><img src="' + escapeHtml(src) + '" alt=""></span>'
 }
 
 // deep 是输入栏右侧靠里那颗：三颗一样大，只有它的颜色深一档
@@ -151,9 +179,6 @@ function chatboxHeartHtml(deep) {
     '</svg>' +
   '</span>'
 }
-
-var DIARY_AVATAR = 'icon/ava/00.jpg'
-var POLAROID_PHOTO = 'icon/ava/00.jpg'
 
 // 2x2 原本是时钟，改成拍立得后类型名跟着换。
 // 不做这层映射，老存档里的 type:'clock' 会过不了归一化，那个组件会被静默丢掉。
@@ -168,11 +193,6 @@ function homeWidgetIsBare(type) {
   return !!(def && def.bare)
 }
 
-// 想换标题 / 昵称改这两行即可；已经摆在桌面上的那个组件要连带清一次
-// storeSet('home.widgets', null) 才会重新取默认值
-var DIARY_DEFAULT_TITLE = '⁺°.Cookie Diary'
-var DIARY_DEFAULT_HANDLE = '吃一口曲奇'
-
 function homeWidgetTypeExists(type) {
   return !!HOME_WIDGET_TYPES[type]
 }
@@ -180,6 +200,25 @@ function homeWidgetTypeExists(type) {
 function homeWidgetDefaultSize(type) {
   var def = HOME_WIDGET_TYPES[type]
   return def ? def.size : '2x2'
+}
+
+function homeWidgetFields(type) {
+  var def = HOME_WIDGET_TYPES[type]
+  return (def && def.edit) || []
+}
+
+// mount 取值的唯一入口：config 里有就用它，空字符串 / 没这一项都回落到出厂值。
+// 「留空 = 恢复默认」这条约定就是靠这里成立的，编辑弹窗那边不另做处理。
+function homeWidgetValues(widget) {
+  var fields = homeWidgetFields(widget && widget.type)
+  var cfg = (widget && widget.config) || {}
+  var out = {}
+  for (var i = 0; i < fields.length; i++) {
+    var f = fields[i]
+    var v = cfg[f.key]
+    out[f.key] = (typeof v === 'string' && v !== '') ? v : f.def
+  }
+  return out
 }
 
 // 渲染层调用：把一个组件实例的内容填进壳里

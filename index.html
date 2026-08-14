@@ -38,7 +38,9 @@
   <link rel="stylesheet" href="css/boot.css?v=1.1.1">
   <link rel="stylesheet" href="css/home.css?v=1.5.0">
   <!-- home-widgets.css 复用 home.css 的玻璃材质选择器，必须排在它之后 -->
-  <link rel="stylesheet" href="css/home-widgets.css?v=1.6.0">
+  <link rel="stylesheet" href="css/home-widgets.css?v=1.7.0">
+  <!-- home-widget-edit.css 是点组件开出的那张卡，自带全部样式，与上面两个没有顺序约束 -->
+  <link rel="stylesheet" href="css/home-widget-edit.css?v=1.0.0">
   <link rel="stylesheet" href="css/settings.css?v=1.2.0">
   <link rel="stylesheet" href="css/setting-api.css?v=1.4.2">
   <link rel="stylesheet" href="css/setting-version.css?v=1.1.0">
@@ -147,10 +149,13 @@
   <!-- home-layout.js 必须排在 home.js 之前：渲染期就要读 homeLayout / WIDGET_SIZE_CELLS -->
   <script src="js/home-layout.js?v=1.5.0"></script>
   <!-- home-widgets.js 必须排在 home-layout.js 之后：归一化存档时要调 homeWidgetTypeExists() -->
-  <script src="js/home-widgets.js?v=1.5.1"></script>
-  <script src="js/home.js?v=1.11.1"></script>
+  <script src="js/home-widgets.js?v=1.6.0"></script>
+  <script src="js/home.js?v=1.12.0"></script>
   <!-- home-drag.js 必须排在 home.js 之后：每帧让位后要调 homeRenderDesktop() 重排 -->
-  <script src="js/home-drag.js?v=1.0.0"></script>
+  <script src="js/home-drag.js?v=1.1.0"></script>
+  <!-- home-widget-edit.js 只在点组件时调用，没有解析期依赖；它用 home-widgets.js 的
+       edit 表、home-layout.js 的 homeWidgets / homeSaveLayout() 和 avatar-picker.js 的单例 -->
+  <script src="js/home-widget-edit.js?v=1.0.0"></script>
   <!-- beautify.js 依赖 store.js（开机恢复壁纸 / 图标）和 home.js 的 showToast() /
        APPS / DOCK_APPS / homeAppById()；home.js 反过来调它的 beautyApplyIconSkin() -->
   <script src="js/beautify.js?v=1.4.0"></script>

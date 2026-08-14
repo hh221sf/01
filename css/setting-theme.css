@@ -8,7 +8,7 @@
 
 /* ===== 纯色主题 ===== */
 /*
- * :not(.is-bare) 不能省：拍立得和聊天示意本来就没有玻璃底，
+ * :not(.is-bare) 不能省：拍立得和韩系对话本来就没有玻璃底，
  * 少了这层否定，本组规则会把实色底又给它们加回去。
  */
 :root[data-material="solid"] {
@@ -65,7 +65,7 @@
   -webkit-backdrop-filter: none;
 }
 
-/* 聊天示意组件的输入栏：同层的气泡和菜单都是 --c-bg，实色态跟它们统一 */
+/* 韩系对话组件的输入栏：同层的气泡和菜单都是 --c-bg，实色态跟它们统一 */
 :root[data-material="solid"] .wg-chat-field {
   background: var(--c-bg);
   backdrop-filter: none;

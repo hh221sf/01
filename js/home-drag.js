@@ -27,8 +27,10 @@ var homeLongPress = null
 var homeEditTap = null
 var homeGlassTimer = null
 var homeDragBound = false
+var homeTapMoved = false     // 本次按压移动过：松手后浏览器仍会发 click，点击方要自己滤掉
 
 function homeIsEditMode() { return homeEditMode }
+function homeTapWasMoved() { return homeTapMoved }
 
 // ===== 小工具 =====
 function homeStripEl() { return document.getElementById('desktop-strip') }
@@ -462,6 +464,8 @@ function homeOnPointerDown(e) {
   if (e.button) return                   // 只认主键
   if (e.target.closest('#edit-done-btn') || e.target.closest('.page-dot')) return
 
+  homeTapMoved = false
+
   var itemEl = homeClosestItem(e.target)
 
   if (homeEditMode) {
@@ -499,6 +503,13 @@ function homeOnPointerDown(e) {
 
 function homeOnPointerMove(e) {
   var dx, dy
+
+  // 阈值与长按取消同一个（10px），判过就不再翻案：手指抖回原处也仍然算移动过
+  if (!homeTapMoved && homeSwipe && homeSwipe.pointerId === e.pointerId) {
+    dx = e.clientX - homeSwipe.startX
+    dy = e.clientY - homeSwipe.startY
+    if (dx * dx + dy * dy > LONG_PRESS_CANCEL_PX2) homeTapMoved = true
+  }
 
   if (homeLongPress && homeLongPress.pointerId === e.pointerId) {
     dx = e.clientX - homeLongPress.startX

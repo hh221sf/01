@@ -229,6 +229,13 @@ function renderHome() {
   document.getElementById('home-page').addEventListener('click', function(e) {
     // 编辑模式下点图标不开 app —— 否则拖完松手会顺手打开一个
     if (typeof homeIsEditMode === 'function' && homeIsEditMode()) return
+    // 手指挪过的这一下不算点击：组件占地大，在它身上起手翻页很容易顺带开出编辑弹窗
+    if (typeof homeTapWasMoved === 'function' && homeTapWasMoved()) return
+    var widgetEl = e.target.closest('[data-widget-id]')
+    if (widgetEl) {
+      openHomeWidgetEdit(widgetEl.getAttribute('data-widget-id'))   // home-widget-edit.js 提供
+      return
+    }
     var el = e.target.closest('[data-app]')
     if (el) openApp(el.getAttribute('data-app'))
   })

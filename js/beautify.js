@@ -32,13 +32,13 @@ var BEAUTY_SWATCHES = [
 
 // 四个分类：除图标外只出卡槽和面板外壳，面板里一律是占位
 var BEAUTY_TABS = [
-  { id: 'icon',   eyebrow: 'PAGE 01', name: '图标', title: '图标',         tag: 'Icon',   icon: 'grid',
+  { id: 'icon',   eyebrow: 'ICON', name: '图标', title: '图标',         tag: 'Icon',   icon: 'grid',
     desc: '替换图标图片、更换图标颜色与图标文字。' },
-  { id: 'widget', eyebrow: 'PAGE 02', name: '组件', title: '组件',         tag: 'Widget', icon: 'folder',
+  { id: 'widget', eyebrow: 'WIDGET', name: '组件', title: '组件',         tag: 'Widget', icon: 'folder',
     desc: '增删主屏小组件、调整组件尺寸与外观。' },
-  { id: 'pro',    eyebrow: 'PAGE 03', name: '高级', title: '组件高级设置', tag: 'Pro',    icon: 'bolt',
+  { id: 'pro',    eyebrow: 'ADVANCE', name: '高级', title: '组件高级设置', tag: 'Pro',    icon: 'bolt',
     desc: '组件的数据来源、刷新频率与高级参数。' },
-  { id: 'style',  eyebrow: 'PAGE 04', name: '美化', title: '美化',         tag: 'Style',  icon: 'wand-sparkle',
+  { id: 'style',  eyebrow: 'BEAUTY', name: '美化', title: '美化',         tag: 'Style',  icon: 'wand-sparkle',
     desc: '主屏文字颜色、玻璃材质与整体风格。' }
 ]
 
