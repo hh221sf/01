@@ -818,12 +818,15 @@ function cvMoreModalHtml() {
   return html + '</div></div></div>'
 }
 
-// 长按气泡弹出的操作菜单：外壳仍是 .api-modal（纯色遮罩压暗），但里面不是居中卡片 ——
-// 菜单要贴着被按住的那条气泡，落点由 cvPlaceMenu() 现算，所以外壳的居中与留白都被清掉
+// 长按气泡弹出的操作菜单：遮罩（.api-modal，只剩一层压暗）与菜单本体拆成两件，
+// 都挂在 .cv-page 直属。菜单必须压过被按住的那一行（.is-acting，z-index: 6），
+// 留在外壳里就只能在外壳那个层叠上下文内比大小，永远压不过去。
+// 两件的 hidden 由 cvOpenMenu() / cvCloseMenu() 一起开关，别处认的还是外壳那一个
 function cvMenuModalHtml() {
   var html = '<div class="api-modal cv-menu-modal" hidden>' +
                '<div class="api-modal-scrim" data-act="menu-close"></div>' +
-               '<div class="cv-menu" role="menu" aria-label="消息操作">'
+             '</div>' +
+             '<div class="cv-menu" role="menu" aria-label="消息操作" hidden>'
 
   for (var i = 0; i < CV_MENU.length; i++) {
     var item = CV_MENU[i]
@@ -834,7 +837,7 @@ function cvMenuModalHtml() {
             '</button>'
   }
 
-  return html + '</div></div>'
+  return html + '</div>'
 }
 
 // 本页每张居中弹窗的标题条：上英文小标、下中文标题一起靠左，右边一颗圆底的叉。
@@ -2871,10 +2874,13 @@ function cvOpenMenu(bubble) {
   if (m && m.rc) _cvMenuEl.classList.add('is-rc')
   else _cvMenuEl.classList.remove('is-rc')
 
-  // 先去 hidden 才量得到菜单尺寸，落点定完再交给 ctShowModal() 走淡入
+  // 先去 hidden 才量得到菜单尺寸，落点定完再交给 ctShowModal() 走淡入。
+  // 遮罩与菜单是两件，一起开：别处认「菜单开着没」看的是外壳那一个
   _cvMenuModalEl.hidden = false
+  _cvMenuEl.hidden = false
   cvPlaceMenu(bubble, row.classList.contains('is-me'))
   ctShowModal(_cvMenuModalEl)
+  ctShowModal(_cvMenuEl)
 }
 
 function cvCloseMenu() {
@@ -2882,6 +2888,7 @@ function cvCloseMenu() {
     _cvMenuRowEl.classList.remove('is-acting')
     _cvMenuRowEl = null
   }
+  ctHideModal(_cvMenuEl)
   ctHideModal(_cvMenuModalEl)
 }
 
@@ -2890,14 +2897,23 @@ function cvCloseMenu() {
 function cvPlaceMenu(bubble, mine) {
   var page = _cvEl.getBoundingClientRect()
   var b = bubble.getBoundingClientRect()
+  // 纵向要躲开的是**整条消息**、不只是气泡：引用块在气泡上面，语音展开的文字块与
+  // 时间在下面，三样都是气泡的兄弟，只按气泡算菜单正好落在它们身上。
+  // 横向仍按气泡走 —— 引用块常比气泡宽，跟着它靠边会把菜单顶到另一边去
+  var col = bubble.closest('.cv-col')
+  var a = col ? col.getBoundingClientRect() : b
   var w = _cvMenuEl.offsetWidth
   var h = _cvMenuEl.offsetHeight
 
   var minTop = _cvHeaderEl.offsetHeight + CV_MENU_SAFE
   var maxTop = page.height - cvFootH() - CV_MENU_SAFE - h
-  var above = b.top - page.top - CV_MENU_GAP - h >= minTop
-  var top = above ? b.top - page.top - CV_MENU_GAP - h
-                  : b.bottom - page.top + CV_MENU_GAP
+  var upTop = a.top - page.top - CV_MENU_GAP - h
+  var downTop = a.bottom - page.top + CV_MENU_GAP
+  // 上方塞得下就走上方；两头都塞不下（消息本身比可视区还高）时挑差得少的那边，
+  // 硬夹出来的那点重叠才最小
+  var above = upTop >= minTop ||
+              (downTop > maxTop && minTop - upTop < downTop - maxTop)
+  var top = above ? upTop : downTop
   if (top > maxTop) top = maxTop
   if (top < minTop) top = minTop             // 顺序不能反：屏幕矮到两头夹不下时以顶栏为准
 

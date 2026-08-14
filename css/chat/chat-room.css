@@ -740,11 +740,15 @@
   z-index: 6;
 }
 
+/* 菜单不在 .cv-menu-modal 里，是 .cv-page 的直属：外壳（5）只剩一层遮罩，
+ * 序号排成 遮罩 5 < 选中行 6 < 菜单 7 —— 留在外壳里的话它最多只能是外壳内部的老大，
+ * 抬起来的那一行连同引用块、时间会整个画在它上面，把按键挡掉。
+ * 定位原点没变：外壳与 .cv-page 都是 inset: 0 且 padding 为 0，落点算法照旧 */
 .cv-menu {
   position: absolute;
   top: 0;                        /* 真实落点由 cvPlaceMenu() 覆盖，这里只是兜底 */
   left: 0;
-  z-index: 1;                    /* 压在遮罩之上，与 .api-modal-card 同一档 */
+  z-index: 7;
   width: 224px;                  /* 一行四个，宽度定死菜单才好算落点 */
   padding: 6px;
   border-radius: 18px;
@@ -758,7 +762,7 @@
   transform: scale(0.9);
   transition: opacity 0.16s var(--ease), transform 0.16s var(--ease);
 }
-.cv-menu-modal.show .cv-menu {
+.cv-menu.show {
   opacity: 1;
   transform: scale(1);
 }
@@ -2502,7 +2506,7 @@
     transform: none;
     transition: opacity 0.15s linear;
   }
-  .cv-menu-modal.show .cv-menu { transform: none; }
+  .cv-menu.show { transform: none; }
   .cv-check,
   .cv-pick-text,
   .cv-pick-act { transition: none; }
