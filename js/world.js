@@ -110,7 +110,8 @@ function wbNewId(prefix) {
 }
 
 // #app 永远不该滚动。focus() 会让浏览器把目标滚进视野 —— 目标所在的页面还在滑入途中
-// 时，这一下会把整个 #app 横向拖走一屏，而且 overflow: hidden 挡不住程序性滚动
+// 时，这一下会把整个 #app 横向拖走一屏，而且 overflow: hidden 挡不住程序性滚动。
+// scroll-guard.js 已经全局兜住了，这里同步归零只是抢在 scroll 事件之前，少闪一帧
 function wbFocus(el) {
   if (!el) return
   el.focus()

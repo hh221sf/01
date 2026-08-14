@@ -133,6 +133,9 @@
 
   </div>
 
+  <!-- scroll-guard.js 排在最前：只在 document 上挂一个捕获监听，不依赖任何模块，
+       越早注册越不会漏掉开机途中的滚动 -->
+  <script src="js/scroll-guard.js?v=1.0.0"></script>
   <!-- api-base.js 必须排在 app-auth.js 之前：后者一加载就用 apiUrl() 发请求 -->
   <script src="js/api-base.js?v=1.1.0"></script>
   <!-- app-auth.js 必须排在所有模块最前：它一加载就发 /api/auth/me，
