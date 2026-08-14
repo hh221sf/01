@@ -1,7 +1,7 @@
 // 桌面手势层：长按进编辑模式、幽灵层跟手、每帧重算让位、FLIP、落位、翻页。
 // 让位算法本身在 home-layout.js，渲染在 home.js。设计见 PROMPT/18_桌面拖拽与小组件.md
 
-// ===== 参数（照抄 float-main，别自己调）=====
+// ===== 参数 =====
 var LONG_PRESS_MS = 500
 var LONG_PRESS_CANCEL_PX2 = 100   // 10px：超过就判定为翻页手势，取消长按
 var DRAG_ACTIVATE_PX2 = 9         // 3px：已在编辑模式，起拖要灵敏
