@@ -304,6 +304,9 @@ function closeChatRegisterPage() {
 
   _crEl.classList.remove('show')
   _crEl.setAttribute('aria-hidden', 'true')
+
+  // 回到主屏了，滑出动画播完就把本应用的 DOM 摘掉（《39》§5.3）
+  appUnload('chat')
 }
 
 // 与聊天主页面接力时用：本页直接消失，不播滑出动画，也不碰主屏

@@ -1229,4 +1229,7 @@ function closeTerminalPage() {
   var home = document.getElementById('home-page')
   if (home) home.style.visibility = ''
   tmHidePage(_tmEl)
+
+  // 回到主屏了，滑出动画播完就把本应用的 DOM 摘掉（《39》§5.3）
+  appUnload('terminal')
 }

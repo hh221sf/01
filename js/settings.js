@@ -261,6 +261,9 @@ function closeSettings() {
 
   _settingsEl.classList.remove('show')
   _settingsEl.setAttribute('aria-hidden', 'true')
+
+  // 回到主屏了，滑出动画播完就把本应用的 DOM 摘掉（《39》§5.3）
+  appUnload('settings')
 }
 
 // ===== 字体样式页 =====

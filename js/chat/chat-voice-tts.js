@@ -488,6 +488,16 @@ function cvtDataToBlob(data) {
   }
 }
 
+// 退出 Chat 回主屏时由 home.js 的 appUnloadNow() 叫（《39》§5.3）。
+// 摘 DOM 那一路只认得出节点，认不出这份音频缓存 —— 它装的是一条条 mp3 的 data URL，
+// 全站最大的一块常驻内存，不在这里清就等于没卸。
+// 记账（_cvtIndex）与正在跑的那几条（_cvtLive / _cvtQueue）不动：
+// 那是「哪条消息有语音」的真相与还没落地的活，跟着退出一起丢才是真的丢东西
+function chatUnloadClean() {
+  _cvtMem = {}
+  _cvtMemOrder = []
+}
+
 // ===== 自动合成 =====
 // 一轮回复落库之后由 chat-room.js 叫。**串行**：一轮里三条语音同时打过去，
 // 服务商那边先给你一个 429，三条一起失败

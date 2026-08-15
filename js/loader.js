@@ -48,8 +48,7 @@ var QP_CSS_ORDER = [
 ]
 
 // ===== 模块清单 =====
-// P0 只分三包：l1（开机必需）/ idle（主屏出来后空闲加载）/ rest（其余全部）。
-// P1 会把 rest 拆成按应用的一包一包，清单的形状不变。
+// l1（开机必需）/ avatar（共享的取头像弹窗）/ idle（主屏出来后空闲加载）+ 一个应用一包。
 var QP_MODULES = {
 
   // 开屏动画期间加载。**加载完并套用完，开屏层才允许淡出**
@@ -74,44 +73,127 @@ var QP_MODULES = {
       'js/setting-theme.js?v=1.1.0',
       'js/home-layout.js?v=1.5.0',
       'js/home-widgets.js?v=1.6.0',
-      'js/home.js?v=1.13.0',
-      // 两个开机恢复层：只管把上次选的字体 / 壁纸 / 图标皮肤套上，页面本体在 rest 里。
+      'js/home.js?v=1.14.0',
+      // 两个开机恢复层：只管把上次选的字体 / 壁纸 / 图标皮肤套上，页面本体在各自的应用包里。
       // beautify-core 要用 home.js 的 homeAppById()，排在它之后
       'js/font-core.js?v=1.0.0',
       'js/beautify-core.js?v=1.0.0'
     ]
   },
 
+  // 取头像的共享弹窗。档案 / 音乐 / 聊天 / 桌面组件编辑都调它的同一个单例，
+  // 所以它是一个**真依赖**，单独成包；解析顺序上必须排在 profile.js 之前
+  'avatar': {
+    css: ['css/avatar-picker.css?v=1.2.0'],
+    js: ['js/avatar-picker.js?v=1.1.0']
+  },
+
   // 主屏出来之后偷偷加载：都是「用户第一次长按 / 第一次点组件」才用得上的，
-  // 不属于任何一个应用，挂在哪个包里都别扭
+  // 不属于任何一个应用。**别往这里塞应用要用的东西** —— 它是各应用包的间接依赖，
+  // 塞进来的文件会跟着每个应用一起被拉走
   'idle': {
-    css: [
-      'css/home-widget-edit.css?v=1.0.0',
-      'css/avatar-picker.css?v=1.2.0'
-    ],
+    deps: ['avatar'],           // 组件编辑那张卡要调 openAvatarPicker()
+    css: ['css/home-widget-edit.css?v=1.0.0'],
     js: [
       // home-drag 必须排在 home.js 之后：每帧让位后要调 homeRenderDesktop()
       'js/home-drag.js?v=1.1.0',
       'js/home-widget-edit.js?v=1.0.0',
-      // avatar-picker 必须排在 profile.js 之前，所以放在 rest 的依赖里
-      'js/avatar-picker.js?v=1.1.0',
       'js/sw-register.js?v=1.0.0'
     ]
   },
 
-  // 其余全部。顺序原样照抄改造前的 index.html —— 那些解析期依赖一条都不能动。
-  // P1 会把它按应用拆开，那之前 openApp() 先整包等它
-  'rest': {
-    deps: ['idle'],
+  // ===== 一个应用一包（P1）=====
+  // deps 里的跨包调用是实测出来的，不是拍脑袋写的：
+  //   chat  → profile / world / settings / avatar / preset
+  //   world → profile（pfNameOf / pfNormalizeList）
+  //   music → profile（pfAvatar）/ avatar（openAvatarPicker）
+  //   profile → settings（apiApplyRowCorners / apiBindEye）/ avatar
+  //   terminal → settings（apiKeyFieldHtml / apiBindEye）
+  // 加了新的跨包调用，deps 一定要跟着补 —— 不补的表现是「点开某个页，某个按钮一按就没反应」，
+  // 而且只在「没先进过另一个应用」时复现
+
+  'settings': {
     css: [
       'css/settings.css?v=1.2.0',
       'css/setting-api.css?v=1.4.2',
       'css/setting-version.css?v=1.1.0',
       'css/setting-privacy.css?v=1.0.0',
-      'css/setting-data.css?v=1.3.0',
-      'css/profile.css?v=1.3.1',
-      'css/profile-export.css?v=1.0.0',
-      'css/world.css?v=1.7.1',
+      'css/setting-data.css?v=1.3.0'
+    ],
+    js: [
+      // setting-version 必须排在 settings 之前：SETTINGS_GROUPS 解析期就要读 VERSION_NO
+      'js/setting-version.js?v=1.1.0',
+      'js/setting-privacy.js?v=1.0.0',
+      'js/setting-data.js?v=1.4.2',
+      'js/setting-data-io.js?v=1.1.0',
+      'js/settings.js?v=1.12.0',
+      'js/setting-api.js?v=1.4.0',
+      // setting-image 复用 setting-api 的公共件与 API_* 常量
+      'js/setting-image.js?v=1.0.0'
+    ]
+  },
+
+  'profile': {
+    deps: ['settings', 'avatar'],
+    css: ['css/profile.css?v=1.3.1', 'css/profile-export.css?v=1.0.0'],
+    js: [
+      'js/profile.js?v=1.4.0',
+      // profile-export 要用 profile.js 的 pfNameOf() / pfTypeLabel()
+      'js/profile-export.js?v=1.1.0'
+    ]
+  },
+
+  'world': {
+    deps: ['profile'],
+    css: ['css/world.css?v=1.7.1'],
+    js: ['js/world.js?v=1.2.2']
+  },
+
+  'theme': {
+    // 美化页本体。数据与套用在 L1 的 beautify-core 里，这里只有页面
+    css: ['css/beautify.css?v=1.6.0'],
+    js: ['js/beautify.js?v=1.5.0']
+  },
+
+  'music': {
+    deps: ['profile', 'avatar'],
+    css: ['css/music.css?v=1.4.1'],
+    js: [
+      // music-net 不碰 DOM，必须排在 music.js 之前
+      'js/music-net.js?v=1.0.0',
+      'js/music.js?v=1.4.1'
+    ]
+  },
+
+  'terminal': {
+    deps: ['settings'],
+    css: ['css/terminal.css?v=1.0.0'],
+    js: [
+      'js/mcp/mcp-client.js?v=1.0.0',
+      // mcp-oauth 要用 mcp-client 的 mcpError() / mcpAssign() / MCP_CLIENT_INFO
+      'js/mcp/mcp-oauth.js?v=1.0.0',
+      'js/terminal.js?v=1.0.0'
+    ]
+  },
+
+  // 预设页自己就是一个应用，同时也是聊天那一路拼提示词的来源（chat-ai 调 psAssemble），
+  // 所以它是 chat 的依赖，会排在 chat 那几个文件**前面**加载 —— 与改造前的顺序正好相反。
+  // 之所以不要紧：它反过来读账号 / 好友 / 消息的那三处全用 typeof 守着，
+  // 顶层只有 PS_* 常量，解析期一个 chat 的符号都不碰
+  'preset': {
+    deps: ['profile', 'world'],
+    css: ['css/preset.css?v=1.1.0'],
+    js: [
+      // preset-seed 只有常量与默认段落表，必须排在 preset.js 之前
+      'js/preset-seed.js?v=1.3.2',
+      'js/preset.js?v=1.3.1'
+    ]
+  },
+
+  // 全站最大的一包。P2 会把它拆成 chat-core（点 Chat）/ chat-view（点会话）两段
+  'chat': {
+    deps: ['settings', 'avatar', 'profile', 'world', 'preset'],
+    css: [
       'css/chat/chat-register.css?v=1.2.0',
       'css/chat/chat-main.css?v=1.7.0',
       'css/chat/chat-room.css?v=2.15.0',
@@ -121,30 +203,9 @@ var QP_MODULES = {
       'css/chat/chat-set-bubble.css?v=1.0.1',
       'css/chat/chat-set-voice.css?v=1.1.0',
       'css/chat/chat-wallet.css?v=1.2.0',
-      'css/chat/chat-fav.css?v=1.0.0',
-      'css/music.css?v=1.4.1',
-      'css/terminal.css?v=1.0.0',
-      'css/preset.css?v=1.1.0',
-      'css/beautify.css?v=1.6.0'
+      'css/chat/chat-fav.css?v=1.0.0'
     ],
     js: [
-      // beautify 是美化页本体，数据与套用在 L1 的 beautify-core 里。
-      // 它要用 home.js 的 showToast() / APPS / DOCK_APPS / homeAppById()
-      'js/beautify.js?v=1.5.0',
-      // setting-version 必须排在 settings 之前：SETTINGS_GROUPS 解析期就要读 VERSION_NO
-      'js/setting-version.js?v=1.1.0',
-      'js/setting-privacy.js?v=1.0.0',
-      'js/setting-data.js?v=1.4.2',
-      'js/setting-data-io.js?v=1.1.0',
-      'js/settings.js?v=1.12.0',
-      'js/setting-api.js?v=1.4.0',
-      // setting-image 复用 setting-api 的公共件与 API_* 常量
-      'js/setting-image.js?v=1.0.0',
-      'js/profile.js?v=1.4.0',
-      // profile-export 要用 profile.js 的 pfNameOf() / pfTypeLabel()
-      'js/profile-export.js?v=1.1.0',
-      // world 要用 profile.js 的 PF_KEY / pfNormalizeList()
-      'js/world.js?v=1.2.2',
       'js/chat/chat-register.js?v=1.2.0',
       'js/chat/chat-main.js?v=1.10.1',
       // chat-room 要用 chat-main 的 ctFindContact() / ctFace() / ctRenderChats()
@@ -158,15 +219,6 @@ var QP_MODULES = {
       'js/chat/chat-wallet.js?v=1.2.0',
       // chat-fav 要用 chat-room 的 cvNormalizeMsg() / cvSummary() / cvRcRows()
       'js/chat/chat-fav.js?v=1.0.0',
-      // music-net 不碰 DOM，必须排在 music.js 之前
-      'js/music-net.js?v=1.0.0',
-      'js/music.js?v=1.4.1',
-      'js/mcp/mcp-client.js?v=1.0.0',
-      'js/mcp/mcp-oauth.js?v=1.0.0',
-      'js/terminal.js?v=1.0.0',
-      // preset-seed 只有常量与默认段落表，必须排在 preset.js 之前
-      'js/preset-seed.js?v=1.3.2',
-      'js/preset.js?v=1.3.1',
       // ai-inbox 与 service.js 共用同一份，改了它要同步改 service.js 里那句 importScripts
       'js/chat/ai-inbox.js?v=1.0.0',
       'js/chat/chat-ai.js?v=1.4.0'
@@ -174,11 +226,15 @@ var QP_MODULES = {
   }
 }
 
+// 空闲预取的顺序：常用的排前面。断网 / 省流量时整个跳过（见 qpPrefetch）
+var QP_PREFETCH = ['chat', 'settings', 'profile', 'theme', 'world', 'music', 'terminal']
+
 var QP_CSS_TIMEOUT = 3000        // 个别浏览器在 304 时不触发 link.onload，超时按成功处理
 
 // 每个文件一条记录：{ state: 'loading' | 'ready', waiters: [] }。
 // 以文件为单位而不是以模块为单位，重复依赖天然去重
 var _qpFiles = {}
+var _qpPrefetched = {}           // 已经发过 prefetch 的，多个包共用同一个文件时不重复发
 
 function qpHas(obj, k) {
   return Object.prototype.hasOwnProperty.call(obj, k)
@@ -378,6 +434,8 @@ function qpPrefetch(name) {
   var all = plan.css.concat(plan.js)
   for (var i = 0; i < all.length; i++) {
     if (qpHas(_qpFiles, all[i])) continue          // 已经真加载过了，不必再预取
+    if (_qpPrefetched[all[i]]) continue
+    _qpPrefetched[all[i]] = true
     var link = document.createElement('link')
     link.rel = 'prefetch'
     link.href = all[i]

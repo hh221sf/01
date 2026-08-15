@@ -2704,6 +2704,12 @@ function openMusicPage() {
   }, MU_SLIDE + 50)
 }
 
+// 音乐是唯一一个「返回主屏也不卸」的应用：<audio> 挂在本页的状态上，
+// 连页面一起摘掉歌就断了。暂停之后再退出才真的卸（《39》§5.3）
+function muHoldPage() {
+  return _muPlaying === true
+}
+
 function closeMusicPage() {
   if (!_muEl) return
 
@@ -2729,6 +2735,9 @@ function closeMusicPage() {
   if (home) home.style.visibility = ''
 
   muHidePage(_muEl)
+
+  // 回到主屏了，滑出动画播完就把本应用的 DOM 摘掉（《39》§5.3）
+  appUnload('music')
 }
 
 function muOpenListPage(listId) {

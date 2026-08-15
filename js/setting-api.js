@@ -153,7 +153,8 @@ function buildApiPage() {
   }
 
   var el = document.createElement('div')
-  el.className = 'api-page'
+  // api-set-page 只为「卸载时认得出这一张」而加，没有样式（《39》§5.3）
+  el.className = 'api-page api-set-page'
   el.setAttribute('aria-hidden', 'true')
 
   // 一次 innerHTML 整体赋值：一次解析、一次回流，比逐个 appendChild 便宜

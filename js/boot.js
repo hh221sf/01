@@ -24,6 +24,10 @@ var BOOT_FONT_APPLY_TIMEOUT = 1500   // 套用用户选的界面字体
 var BOOT_BEAUTY_TIMEOUT = 1200       // 壁纸与图标图读回
 var BOOT_MAX = 10000          // 总闸：无论卡在哪一步，到点一律放行进主屏
 
+// 魔法棒的记账键。与 chat-ai.js 的 AI_JOBS_KEY 是同一个 —— 那份在 chat 包里，
+// 开机时还没加载，这里只好照抄一份。改键名时两处一起改
+var BOOT_AI_JOBS_KEY = 'chat.ai.jobs'
+
 // 进度条的分段。每一段跑完推到对应的百分比（《39》§4.1）
 var BOOT_P_L1 = 55            // 0 → 55 按已完成文件数推进
 var BOOT_P_AUTH = 62
@@ -257,19 +261,33 @@ function dismissBoot(reduced) {
     }, (reduced ? BOOT_FADE_RM : BOOT_FADE) + 100)
   }
 
-  // 主屏出来之后才轮到其余那些包。先 idle 后 rest，两边都不阻塞用户操作 ——
-  // 期间点应用图标的话，home.js 的 openApp() 自己会等（《39》§5.1）
+  // 主屏出来之后：idle 那一包真加载（长按拖图标随时可能发生），
+  // 各应用只**预取**不执行 —— 点下去那一刻才是真加载，那时是从缓存读（《39》§3.7）
   qpWhenIdle(function() {
     qpLoad('idle')
-    qpWhenIdle(function() {
-      qpLoad('rest', function() {
-        // 魔法棒上一条命里没落地的那些在这里收：判死了要弹提示，而启动页盖在提示横幅之上，
-        // 挂在更早的地方那句话会整条被挡掉（《28》§12）。
-        // 它在 rest 包里，所以只能等到这里 —— 信箱是空的话这一趟什么都不会发生
-        if (typeof cvAiWake === 'function') cvAiWake()
-      })
-    }, 800)
+    bootAiCatchUp()
+    qpWhenIdle(function() { qpPrefetch(QP_PREFETCH) }, 1500)
   }, 1200)
+}
+
+// 魔法棒上一条命里没落地的那些。判死了要弹提示，而启动页盖在提示横幅之上，
+// 挂在更早的地方那句话会整条被挡掉（《28》§12）。
+//
+// **记账为空就一行 chat 都不加载** —— 这是按需加载最该守住的地方：
+// 绝大多数次开机这里什么都不会发生，没道理为它把全站最大的一包拉进来
+function bootAiCatchUp() {
+  var jobs = storeGet(BOOT_AI_JOBS_KEY, null)
+  if (!jobs || typeof jobs !== 'object') return
+  var any = false
+  for (var k in jobs) {
+    if (Object.prototype.hasOwnProperty.call(jobs, k)) { any = true; break }
+  }
+  if (!any) return
+
+  // 有活没干完才把 chat 那一包静默拉进来。只落库、只更新会话行，不建任何 DOM
+  qpLoad('chat', function() {
+    if (typeof cvAiWake === 'function') cvAiWake()
+  })
 }
 
 // loader.js 与本文件都排在 body 末尾，#boot / #app 的骨架已经解析完了，

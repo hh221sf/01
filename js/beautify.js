@@ -805,4 +805,7 @@ function closeBeautyPage() {
 
   _btEl.classList.remove('show')
   _btEl.setAttribute('aria-hidden', 'true')
+
+  // 回到主屏了，滑出动画播完就把本应用的 DOM 摘掉（《39》§5.3）
+  appUnload('theme')
 }
