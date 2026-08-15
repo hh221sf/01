@@ -210,7 +210,7 @@ var QP_MODULES = {
   'chat-view': {
     deps: ['chat-core', 'world', 'preset'],
     css: [
-      'css/chat/chat-room.css?v=2.16.0',
+      'css/chat/chat-room.css?v=2.17.0',
       'css/chat/chat-set.css?v=1.2.0',
       'css/chat/chat-set-avatar.css?v=1.0.0',
       'css/chat/chat-set-wall.css?v=1.0.0',
@@ -220,7 +220,7 @@ var QP_MODULES = {
     ],
     js: [
       // chat-room 要用 chat-main 的 ctFindContact() / ctFace() / ctRenderChats()
-      'js/chat/chat-room.js?v=3.1.0',
+      'js/chat/chat-room.js?v=3.2.0',
       'js/chat/chat-set.js?v=1.6.0',
       'js/chat/chat-set-avatar.js?v=1.0.2',
       'js/chat/chat-set-wall.js?v=1.0.2',

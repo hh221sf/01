@@ -232,7 +232,6 @@ var _cvMenuRowEl = null          // 当前被抬到遮罩之上的那一行
 var _cvMenuMsgId = ''            // 菜单正对着的那条消息
 var _cvPickHeaderEl = null
 var _cvPickCountEl = null
-var _cvPickAllEl = null
 var _cvPickBarEl = null
 var _cvVoiceModalEl = null
 var _cvVoiceInputEl = null
@@ -347,7 +346,9 @@ function buildChatRoomPage() {
     '<div class="cv-pick-header">' +
       '<button class="cv-pick-text cv-pick-cancel" type="button" data-act="pick-exit">取消</button>' +
       '<span class="cv-pick-count"></span>' +
-      '<button class="cv-pick-text cv-pick-all" type="button" data-act="pick-all">全选</button>' +
+      // 右端只留一个等宽占位，不是按钮 —— 「全选」已经去掉。
+      // 留着它是为了让中间的计数保持真居中，两端必须同宽
+      '<span class="cv-pick-text cv-pick-pad" aria-hidden="true"></span>' +
     '</div>' +
 
     // 背景层与消息区裹在一起：外壳只是给绝对定位的背景一个框，
@@ -446,7 +447,6 @@ function buildChatRoomPage() {
   _cvMenuEl = el.querySelector('.cv-menu')
   _cvPickHeaderEl = el.querySelector('.cv-pick-header')
   _cvPickCountEl = el.querySelector('.cv-pick-count')
-  _cvPickAllEl = el.querySelector('.cv-pick-all')
   _cvPickBarEl = el.querySelector('.cv-pick-bar')
   _cvVoiceModalEl = el.querySelector('.cv-voice-modal')
   _cvVoiceInputEl = el.querySelector('.cv-voice-input')
@@ -990,7 +990,6 @@ function cvBindEvents(el) {
       if (name === 'msg-delete') { cvMenuDelete(); return }
       if (name === 'msg-pick') { cvMenuPick(); return }
       if (name === 'pick-exit') { cvExitPick(); return }
-      if (name === 'pick-all') { cvPickAll(); return }
       if (name === 'pick-delete') { cvPickDelete(); return }
       if (name === 'pick-fav') { cvPickFav(); return }
       // 面板里剩下的几项点了不关面板：它们什么都没做，关掉会假装成「操作已完成」
@@ -3179,10 +3178,8 @@ function cvPaintPick() {
   }
 
   var n = cvPickedCount()
-  var total = cvList(_cvId).length
 
   _cvPickCountEl.textContent = n ? '已选 ' + n + ' 项' : CV_PICK_NONE
-  _cvPickAllEl.textContent = (total && n === total) ? '取消全选' : '全选'
   if (n) _cvPickBarEl.classList.remove('is-idle')
   else _cvPickBarEl.classList.add('is-idle')
 }
@@ -3203,24 +3200,9 @@ function cvTogglePick(row) {
   cvPaintPick()
 }
 
-// 已经全勾上时这颗键变成「取消全选」，再点一次清空
-// **遍历数据，不是遍历画出来的行**（《39》§7.7）：
-// 全站没有别的「清空聊天记录」入口，清干净一条一千条的会话只有这一条路。
-// 只勾窗口里那 60 条的话，用户要点十七次横条才能清完 —— 那是功能倒退
-function cvPickAll() {
-  var list = cvList(_cvId)
-  var all = list.length > 0
-
-  for (var i = 0; i < list.length; i++) {
-    if (_cvPicked[list[i].id] !== true) { all = false; break }
-  }
-
-  _cvPicked = {}
-  if (!all) {
-    for (var j = 0; j < list.length; j++) _cvPicked[list[j].id] = true
-  }
-  cvPaintPick()
-}
+// 多选态没有「全选」：勾选一律逐条点。
+// 因此 _cvPicked 里装的**只会是画出来的那些行**，但计数与删除仍然按 _cvPicked 走、
+// 不数 DOM —— 翻上去加载更早的消息时，先前勾好的那些不会因为重画而丢
 
 // 删完就退出多选：勾上的都没了，留在这个状态里没有意义
 function cvPickDelete() {

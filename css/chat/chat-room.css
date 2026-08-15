@@ -839,8 +839,9 @@
   border-bottom: 1px solid var(--c-border);
 }
 
-/* 两端定死同宽，中间的计数才是真居中 —— 「取消全选」比「全选」长两个字，
- * 不定宽的话计数会跟着左右晃 */
+/* 两端定死同宽，中间的计数才是真居中。
+ * 右端现在是个空占位（「全选」已经去掉）—— 它必须留着且与左端同宽，
+ * 撤掉的话计数会整体右移半个「取消」的宽度 */
 .cv-pick-text {
   flex: none;
   min-width: 56px;
@@ -851,7 +852,8 @@
 }
 .cv-pick-text:active { opacity: 0.55; }
 .cv-pick-cancel { text-align: left; }
-.cv-pick-all { text-align: right; }
+/* 空占位不接受按压反馈：它不是能点的东西 */
+.cv-pick-pad { pointer-events: none; }
 
 .cv-pick-count {
   flex: 1;
