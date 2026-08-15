@@ -219,6 +219,26 @@
 }
 .cv-day:first-child { margin-top: 0; }
 
+/* 「查看更早的消息」：一次只画 60 条，前面还有就在列表最上面挂这一条（《39》§7.2）。
+ * 视觉对齐居中日期条 —— 它们是同一类东西：都不是消息，只是列表里的一句提示。
+ * **常驻不用滚动监听**：滑到最上方自然就看见它。改成滚到顶自动加载的话，
+ * 往上翻历史会一路连锁触发，正是这次要避免的事 */
+.cv-more-early {
+  display: block;
+  width: 100%;
+  margin: 0 0 14px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  font-size: var(--label-size);
+  font-weight: var(--label-weight);
+  color: var(--c-hint);
+  cursor: pointer;
+  transition: opacity 0.15s var(--ease);
+}
+.cv-more-early:active { opacity: 0.5; }
+
 /* 空状态文案里的换行由 textContent 带进来，靠 pre-line 生效 */
 .cv-empty {
   padding: 44px 24px;

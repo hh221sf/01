@@ -12,11 +12,15 @@
 // 收藏走 chat-fav.js 的 cfAdd()，那个文件排在本文件之后，同样只在点击时才用到。
 
 var CV_SLIDE = 300               // 必须与 css/chat/chat-room.css .cv-page 的 transition 一致
-var CV_MSG_KEY = 'chat.messages'
 
-// 一组最多跨这么久：拿本组第一条的时刻当锚，超出就另起一组。
-// 拿相邻两条的间隔当口径的话，一直隔九分钟发能把一组拖到无限长
-var CV_GROUP_MS = 10 * 60 * 1000
+// 一次只画这么多条，往前翻靠列表顶上那条横条一段一段加载（《39》§7）
+var CV_PAGE = 60
+var CV_MORE_EARLY = '查看更早的消息'
+// ⚠️ 数据层已经搬去 js/chat/chat-msg.js（《39》§6.1）：CV_MSG_KEY / CV_GROUP_MS /
+// CV_Q_MAX / CV_PAY_MAX / CV_PAY_ST / CV_PAY_SIGN / 六个摘要占位 / CV_TR_RE，
+// _cvAll / _cvSeq / _cvId / _cvQuote，以及归一化、读写、时间那三段。
+// **这里绝不能再 var 一遍** —— 本文件排在它之后，重新声明会把已经读进来的消息抹掉。
+// 那一份在 chat-core 包里，点 Chat 就有；本文件在 chat-view 包，点会话行才加载
 
 var CV_ONLINE = 'Online'
 var CV_TYPING = '对方正在输入…'          // 等回复、以及这一轮还没放完时顶栏挂的字
@@ -28,7 +32,6 @@ var CV_COPY_FAIL = '复制失败，浏览器不允许写剪贴板'
 var CV_PUSH_FAIL = '发送失败，浏览器不允许本地存储'
 var CV_DROP_FAIL = '删除失败，浏览器不允许本地存储'
 var CV_PICK_NONE = '选择消息'
-var CV_VOICE_SUM = '[语音]'                // 会话行摘要里语音消息的占位
 
 // 语音消息：本站没有录音也没有播放，气泡里那条是按字数算出来的模拟语音。
 // 秒数 = 向上取整(字数 / 4)，夹在 1~60 秒之间；空白不发音，算字数时先去掉。
@@ -66,9 +69,6 @@ var CV_VOICE_LANG = 'zh-CN'                // 识别语种，全站中文，不�
 
 // 转账。金额一律以「分」的整数存与算，只有显示那一步才换成两位小数 ——
 // 存元的小数会在归一化与比较上引出浮点误差
-var CV_PAY_SUM = '[转账]'                  // 会话行摘要里转账消息的前缀，后面跟金额
-var CV_PAY_SIGN = '¥'
-var CV_PAY_MAX = 2000000                   // 单笔上限，分
 var CV_PAY_INT = 8                         // 整数位上限，只用来裁输入，真正的判定走 CV_PAY_MAX
 var CV_PAY_MEMO_MAX = 24                   // 留言上限，写转账弹窗与模型回复共用这一个数
 var CV_PAY_CAP = '单笔上限 ' + CV_PAY_SIGN + '20,000.00'
@@ -79,19 +79,14 @@ var CV_PAY_TAKE_FAIL = '收款失败，浏览器不允许本地存储'
 var CV_PAY_BACK_FAIL = '退回失败，浏览器不允许本地存储'
 var CV_PAY_EYEBROW = 'TRANSFER'            // 卡上状态行右端那枚小标，与弹窗标题下面那行同一个词
 
-// 一笔转账的三种状态，存在 st 里。收下与退回都是终态，之后这条只能点开看
-var CV_PAY_ST = { wait: 1, got: 1, back: 1 }
-
 // 位置。地点存在 text 里、详细地址存在 addr 里，两者都是手打的字 ——
 // 本站不取真实定位、也不做逆地理编码，卡上那张地图是画出来的，与坐标无关
-var CV_LOC_SUM = '[位置]'                  // 会话行摘要里位置消息的前缀，后面跟地点
 var CV_LOC_EYEBROW = 'LOCATION'
 var CV_LOC_NAME_MAX = 24
 var CV_LOC_ADDR_MAX = 48
 
 // 链接。地址存在 url 里、站名存在 text 里、正文存在 desc 里，三样都是手打的字 ——
 // 本站不发请求、不抓标题也不截图，卡上那扇浏览器窗是画出来的，与真的网页无关
-var CV_LINK_SUM = '[链接]'                 // 会话行摘要里链接消息的前缀，后面跟站名
 var CV_LINK_EYEBROW = 'LINK'
 var CV_LINK_NAME_MAX = 24
 var CV_LINK_URL_MAX = 200
@@ -107,7 +102,6 @@ var CV_LINK_REAL = '真实链接还没接入'       // 选择弹窗里「真实�
 //   图用全站同一张占位图顶上，消息里没有 src。占位图的路径不写进消息 ——
 //   存了的话换图要迁移全部历史消息
 var CV_PHOTO_SRC = 'icon/ava/01chat.png'
-var CV_PHOTO_SUM = '[照片]'
 var CV_PHOTO_EYEBROW = 'PHOTO'
 var CV_PHOTO_TEXT_MAX = 500
 var CV_PHOTO_FAIL = '照片保存失败，浏览器存不下了'
@@ -120,7 +114,6 @@ var CV_PHOTO_AR_MAX = 1.3333
 // 括号连同「译：」都只是给这里认的标记，页面上一个字都不露 ——
 // 摊出来的是正文下面另起的一块，不带括号。
 // 认标记不认括号：中文正文里正常用的全角括号一律不动
-var CV_TR_RE = /[（(]\s*译\s*[：:]\s*([^（）()]*)[）)]/g
 
 // 撤回。撤回**不删内容**：原文连同 kind 与各自那几个字段照旧留在存储里，
 // 只多挂一个 rc 标记与撤回时刻，列表上折成一行提示，点提示再把原文摊开看。
@@ -129,7 +122,6 @@ var CV_TR_RE = /[（(]\s*译\s*[：:]\s*([^（）()]*)[）)]/g
 var CV_RC_ME = '你撤回了一条消息'
 var CV_RC_TA = '撤回了一条消息'            // 前面接对方昵称
 var CV_RC_HINT = '查看'
-var CV_RC_SUM = '[消息已撤回]'             // 会话行摘要与引用预览共用这一句
 var CV_RC_DONE = '已撤回'
 var CV_RC_FAIL = '撤回失败，浏览器不允许本地存储'
 var CV_RC_EYEBROW = 'RECALLED MESSAGE'
@@ -190,7 +182,6 @@ var CV_MENU = [
 // 引用。被引的那条只存一份快照（谁发的 + 一句预览），不回头去查原消息 ——
 // 原消息随时会被删掉，跟着一起消失的引用等于把上下文也删了。
 // id 仍然留着，只用来点一下跳回去；跳不到就说一句，不影响这条引用本身
-var CV_Q_MAX = 60                          // 预览截断长度，超出接省略号
 var CV_Q_ME = '我'
 var CV_Q_GONE = '原消息已被删除'
 var CV_Q_HIT_MS = 1200                     // 跳过去之后高亮多久，与 css 的 cv-hit 同值
@@ -205,14 +196,11 @@ var CV_MENU_SAFE = 8             // 菜单离顶栏 / 底栏
 // 留着的话每个新好友的第一句永远是同一段话，角色人设当场破功。
 // 新会话现在是空的，第一句由角色自己开口（《28》§4.9 的「主动开口」那一支）
 
-var _cvAll = null                // 全部会话，null 表示还没从存储里读过；读过之后它就是唯一真相
-var _cvSeq = 0
-var _cvId = ''                   // 当前会话的好友 id
+
+var _cvWinFrom = 0               // 当前窗口在完整数组里的起点下标。**只有起点没有终点**
 
 var _cvPeerName = ''             // 顶栏挂着的那个人的名字。顶栏的字会被「正在输入」顶掉，
                                  // 引用块与撤回提示要的是名字本身，只能另存一份
-
-var _cvQuote = null              // 正在引用的那条的快照：{ id, me, text }，发出去就清空
 
 var _cvPress = null              // 长按记账：{ pointerId, x, y, bubble, timer }
 var _cvPicking = false           // 多选态
@@ -317,293 +305,6 @@ var _cvSrOn = false
 var _cvSrBase = ''               // 开录时输入框里已有的字，识别结果接在它后面
 var _cvSrFinal = ''              // 本次开录累计的最终结果
 var _cvSrErr = false             // 已经因为出错弹过提示，onend 不再重复弹
-
-// ===== 数据归一化 =====
-// 只认这五个特例，其余（含没有这个字段的旧数据）一律当文字
-function cvKind(k) {
-  return k === 'voice' || k === 'transfer' || k === 'location' ||
-         k === 'link' || k === 'photo' ? k : 'text'
-}
-
-// 存下来的金额换成合法的「分」。非法一律 0，调用方拿它当「这条转账不成立」
-function cvPayCents(v) {
-  if (typeof v !== 'number' || !isFinite(v)) return 0
-  var n = Math.round(v)
-  return n > 0 && n <= CV_PAY_MAX ? n : 0
-}
-
-// 存下来的转账状态。认不出的一律回到待收款；
-// 只有布尔 got 的旧数据也走这里折成三态，不必迁移存储
-function cvPaySt(src) {
-  if (CV_PAY_ST[src.st] === 1) return src.st
-  return src.got === true ? 'got' : 'wait'
-}
-
-// 存下来的图片像素尺寸。认不出一律 0，调用方拿它当「这张图不知道多大」
-function cvPhotoSide(v) {
-  if (typeof v !== 'number' || !isFinite(v) || v <= 0) return 0
-  return Math.round(v)
-}
-
-// 存下来的引用快照。id 与预览缺哪一件都拼不出那一块，整份丢掉当没引用过 ——
-// 丢的只是一块引用，这条消息本身照常显示
-function cvNormalizeQuote(raw) {
-  if (!raw || typeof raw !== 'object') return null
-  var id = typeof raw.id === 'string' ? raw.id : ''
-  var text = typeof raw.text === 'string' ? raw.text : ''
-  if (!id || !text) return null
-  return { id: id, me: raw.me === true, text: text.slice(0, CV_Q_MAX) }
-}
-
-// 存储是用户可以随手改的，读回来的一律不能信
-function cvNormalizeMsg(raw) {
-  var src = raw && typeof raw === 'object' ? raw : {}
-  var text = typeof src.text === 'string' ? src.text : ''
-  var kind = cvKind(src.kind)
-  // 转账认金额、照片认图、其余认文字：各自缺了那一件，这条消息在页面上就没有意义
-  // （转账的 text 是选填的留言、照片的 text 是选填的描述，空着照样是一条完整的消息）
-  var amt = kind === 'transfer' ? cvPayCents(src.amt) : 0
-  // 老的「文字照片」没有图、只有描述，那批也算数 —— 不能因为改了实现就把用户的历史消息判废
-  var pic = kind === 'photo' && typeof src.src === 'string' ? src.src : ''
-  if (kind === 'transfer' && !amt) return null
-  if (kind === 'photo' && !pic && !text) return null
-  if (kind !== 'transfer' && kind !== 'photo' && !text) return null
-
-  // 链接还要多认一件地址：站名与地址缺了哪一个，这张卡都画不出来
-  var url = kind === 'link' && typeof src.url === 'string' ? src.url.trim() : ''
-  if (kind === 'link' && !url) return null
-
-  _cvSeq++
-  var m = {
-    id: typeof src.id === 'string' && src.id ? src.id : 'm' + _cvSeq,
-    me: src.me === true,
-    kind: kind,
-    text: text,
-    at: typeof src.at === 'number' && isFinite(src.at) ? src.at : 0
-  }
-  if (kind === 'transfer') {
-    m.amt = amt
-    m.st = cvPaySt(src)
-  }
-  // 详细地址是选填的，缺了照样是一张完整的卡，所以不参与上面那道丢弃判定
-  if (kind === 'location') m.addr = typeof src.addr === 'string' ? src.addr : ''
-  // 正文同样是选填的，理由与上面那条一样
-  if (kind === 'link') {
-    m.url = url
-    m.desc = typeof src.desc === 'string' ? src.desc : ''
-  }
-  // 图不在这里，src 只是它在资产仓库里的编号。w/h 认不出就当 0，气泡退回 1:1 占位
-  if (kind === 'photo') {
-    m.src = pic
-    m.w = cvPhotoSide(src.w)
-    m.h = cvPhotoSide(src.h)
-  }
-  // 撤回同样是五种消息都可能有的，所以这一件也不跟着 kind 走。
-  // 认不出撤回时刻就退回发送时刻 —— 缺它只影响详情里那一行小字，不该把整条消息丢掉
-  if (src.rc === true) {
-    m.rc = true
-    m.rcAt = typeof src.rcAt === 'number' && isFinite(src.rcAt) ? src.rcAt : m.at
-  }
-  // 四种消息都可能是回复出来的，所以这一件不跟着 kind 走
-  var q = cvNormalizeQuote(src.q)
-  if (q) m.q = q
-  return m
-}
-
-function cvNormalizeAll(raw) {
-  var out = {}
-  if (!raw || typeof raw !== 'object') return out
-  for (var id in raw) {
-    if (!Object.prototype.hasOwnProperty.call(raw, id)) continue
-    var list = raw[id]
-    if (Object.prototype.toString.call(list) !== '[object Array]') continue
-    var rows = []
-    for (var i = 0; i < list.length; i++) {
-      var m = cvNormalizeMsg(list[i])
-      if (m) rows.push(m)
-    }
-    out[id] = rows
-  }
-  return out
-}
-
-// ===== 读写 =====
-function cvAll() {
-  if (_cvAll === null) _cvAll = cvNormalizeAll(storeGet(CV_MSG_KEY, null))
-  return _cvAll
-}
-
-function cvSave() {
-  return storeSet(CV_MSG_KEY, cvAll())
-}
-
-function cvList(id) {
-  var all = cvAll()
-  return Object.prototype.hasOwnProperty.call(all, id) ? all[id] : []
-}
-
-// 聊天主页面的会话行用它取摘要与时间。没有消息时返回 null
-function cvLast(id) {
-  var list = cvList(id)
-  return list.length ? list[list.length - 1] : null
-}
-
-// 会话行的摘要文案。语音条在列表里只显示占位 —— 那条消息在页面上本来就是听的，
-// 把模拟出来的文字摊在列表上会露馅。
-// 转账反过来要带上金额：那是它最该在列表里被一眼看到的东西，也没什么好藏的
-function cvSummary(m) {
-  // 撤回压在最前面：列表行与引用块都不该再摊出被收起来的那句话，
-  // 想看原文只有点开那条提示这一条路
-  if (m.rc) return CV_RC_SUM
-  if (m.kind === 'voice') return CV_VOICE_SUM
-  if (m.kind === 'transfer') return CV_PAY_SUM + ' ' + CV_PAY_SIGN + cvPayText(m.amt)
-  if (m.kind === 'location') return CV_LOC_SUM + ' ' + m.text
-  if (m.kind === 'link') return CV_LINK_SUM + ' ' + m.text
-  // 照片只显示占位：那条消息在页面上本来就是看图的，把内容摊在列表上与语音同一个理由
-  if (m.kind === 'photo') return CV_PHOTO_SUM
-  // 摘要与引用预览不带译文（§17）：这两处本来就短还要截断
-  return cvTransStrip(m.text)
-}
-
-// 好友没了，会话跟着走 —— 留着只会变成永远读不到的垃圾
-function cvDropMessages(id) {
-  var all = cvAll()
-  if (!Object.prototype.hasOwnProperty.call(all, id)) return
-  var gone = all[id]
-  delete all[id]
-  if (cvSave()) cvDropAssets(gone)
-}
-
-function cvClearAll() {
-  var all = cvAll()
-  for (var id in all) {
-    if (Object.prototype.hasOwnProperty.call(all, id)) cvDropAssets(all[id])
-  }
-  _cvAll = {}
-  storeRemove(CV_MSG_KEY)
-}
-
-// 消息没了，它那张图跟着删。图在 blob 仓库里，不在消息这份 kv 数据里 ——
-// 不主动删的话它既不会被读到、也不会被清掉，只是一直占着配额。
-// **一定要等消息那边落盘成功再调**：先删图后落盘失败的话，剩下的是一条指向空处的照片
-function cvDropAssets(list) {
-  if (!list) return
-  for (var i = 0; i < list.length; i++) {
-    if (list[i].kind === 'photo' && list[i].src) assetDel(list[i].src)
-    // 语音那条真播的 mp3 同理（《38》§8.7）：不删就是一份谁也读不到、
-    // 还占着那 20 个名额之一的音频
-    if (list[i].kind === 'voice' && typeof cvtDrop === 'function') cvtDrop(list[i].id)
-  }
-}
-
-// 落盘失败保持内存干净并弹提示，绝不假装发送成功。
-// ex 是各类消息自己那几个字段：转账要 amt「分」，位置要 addr，链接要 url 与 desc。
-// 走对象不走位置参数 —— 只用得上其中一件的调用方不必再拿 0 去占前面的空位
-function cvPush(id, me, text, kind, ex) {
-  var all = cvAll()
-  var had = Object.prototype.hasOwnProperty.call(all, id)
-  var before = had ? all[id] : null
-  var more = ex || {}
-
-  _cvSeq++
-  var row = {
-    id: 'm' + Date.now() + '-' + _cvSeq,
-    me: me,
-    kind: cvKind(kind),
-    text: text,
-    at: Date.now()
-  }
-  if (row.kind === 'transfer') {
-    row.amt = more.amt
-    row.st = 'wait'                          // 刚发出去的转账一定是待收款
-  }
-  if (row.kind === 'location') row.addr = more.addr || ''
-  if (row.kind === 'link') {
-    row.url = more.url
-    row.desc = more.desc || ''
-  }
-  // 图已经先落进资产仓库了，这里存的是它的编号与尺寸
-  if (row.kind === 'photo') {
-    row.src = more.src || ''
-    row.w = more.w || 0
-    row.h = more.h || 0
-  }
-  // 引用在这一处统一挂上：底栏挂着引用条时发出去的**任何一种**消息都是回复，
-  // 五个发送口不必各自记得带上它
-  if (_cvQuote) row.q = _cvQuote
-  all[id] = (before || []).concat([row])
-
-  if (cvSave()) {
-    cvSetQuote(null)                         // 落进去了才算引用完，失败时那条引用还得留着
-    return true
-  }
-
-  if (had) all[id] = before
-  else delete all[id]
-  return false
-}
-
-// 按 id 从当前会话里删掉若干条，ids 是 { id: true }。
-// 返回真正删掉的条数；落盘失败返回 -1 并把内存还原，绝不假装删掉了
-function cvRemove(ids) {
-  var all = cvAll()
-  if (!Object.prototype.hasOwnProperty.call(all, _cvId)) return 0
-
-  var before = all[_cvId]
-  var kept = []
-  var dropped = []
-  for (var i = 0; i < before.length; i++) {
-    if (ids[before[i].id] !== true) kept.push(before[i])
-    else dropped.push(before[i])
-  }
-
-  var gone = dropped.length
-  if (!gone) return 0
-
-  all[_cvId] = kept
-  if (cvSave()) {
-    cvDropAssets(dropped)
-    return gone
-  }
-
-  all[_cvId] = before
-  return -1
-}
-
-function cvFind(id) {
-  var list = cvList(_cvId)
-  for (var i = 0; i < list.length; i++) {
-    if (list[i].id === id) return list[i]
-  }
-  return null
-}
-
-// ===== 时间 =====
-function cvClock(ts) {
-  if (!ts) return ''
-  var d = new Date(ts)
-  return ctPad(d.getHours()) + ':' + ctPad(d.getMinutes())
-}
-
-// 同一天的消息算一组，分隔线按它切
-function cvDayKey(ts) {
-  var d = new Date(ts)
-  return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate()
-}
-
-// 时刻缺了就当没隔开：算出 NaN 会把每条都判成新组，整份列表全散开
-function cvFar(ts, from) {
-  if (!isFinite(ts) || !isFinite(from)) return false
-  return ts - from > CV_GROUP_MS
-}
-
-function cvDayText(ts) {
-  var d = new Date(ts)
-  var now = new Date()
-  if (cvDayKey(ts) === cvDayKey(now.getTime())) return '今天'
-  if (cvDayKey(ts) === cvDayKey(now.getTime() - 86400000)) return '昨天'
-  return (d.getMonth() + 1) + '月' + d.getDate() + '日'
-}
 
 // ===== 建页面「只跑一次」=====
 function buildChatRoomPage() {
@@ -1235,6 +936,7 @@ function cvBindEvents(el) {
     var act = e.target.closest('[data-act]')
     if (act) {
       var name = act.getAttribute('data-act')
+      if (name === 'more-early') { cvMoreEarly(); return }
       if (name === 'send') { cvSend(); return }
       if (name === 'setting') { openChatSetPage(_cvId); return }
       if (name === 'ai-reply') { cvAiTap(); return }
@@ -1428,7 +1130,8 @@ function cvRenderList(face) {
   cvStopPlay()                     // 正在播的那条也会被换掉，计时器只会去摘一个脱离文档的元素
   cvStopHit()                      // 正亮着的那一行同理
 
-  var list = cvHoldVisible(cvList(_cvId))    // 这一轮还没放出来的那几条先不画
+  cvWinClamp()
+  var list = cvHoldVisible(cvWinList())      // 先切窗口，再滤掉这一轮还没放出来的那几条
   if (!list.length) {
     _cvListEl.innerHTML = ''
     _cvEmptyEl.hidden = false
@@ -1439,11 +1142,62 @@ function cvRenderList(face) {
 
   var skin = csaSides(_cvId)
   _cvListEl.setAttribute('style', cvSkinStyle(_cvId, skin))
-  _cvListEl.innerHTML = cvListHtml(list, face.avatar, ctMyAvatar(), skin, true)
+  _cvListEl.innerHTML = cvMoreEarlyHtml() + cvListHtml(list, face.avatar, ctMyAvatar(), skin, true)
   cvPhotoFill(_cvListEl)           // 照片的图不在 HTML 里，画完再异步填
   // 末尾那几条语音的音频先读进内存：点下去那一刻才读盘的话，回来时 iOS 已经不认这一下是用户点的
   if (typeof cvtWarm === 'function') cvtWarm(list)
   if (_cvPicking) cvPaintPick()    // 行元素是新的，勾选状态得重新贴回去
+}
+
+// ===== 60 条窗口 =====
+// 一条会话攒到上千条时，整份铺出来就是上千行 DOM，滚动与长按都开始掉帧。
+// 所以只画末尾这一截，往前翻靠列表顶上那条横条一段一段加载（《39》§7）。
+//
+// 窗口**只有起点没有终点**：新消息进来自然落在窗口内，不必重算，也不会漏。
+// 起点只在两处动 —— 打开会话时定在末尾 60 条，点横条时往前挪一段
+
+function cvWinList() {
+  var all = cvList(_cvId)
+  return _cvWinFrom > 0 ? all.slice(_cvWinFrom) : all
+}
+
+// 删消息之后整份数组会变短，起点必须跟着收 —— 越界的话窗口会切出一片空
+function cvWinClamp() {
+  var n = cvList(_cvId).length
+  if (_cvWinFrom > n) _cvWinFrom = n
+  if (_cvWinFrom < 0) _cvWinFrom = 0
+}
+
+function cvWinReset() {
+  var n = cvList(_cvId).length
+  _cvWinFrom = n > CV_PAGE ? n - CV_PAGE : 0
+}
+
+// 前面还有东西才给这条横条。翻到头就让它消失 ——
+// 「没有更多了」对已经翻到底的人没有任何信息量
+function cvMoreEarlyHtml() {
+  if (_cvWinFrom <= 0) return ''
+  return '<button class="cv-more-early" type="button" data-act="more-early">' +
+           escapeHtml(CV_MORE_EARLY) +
+         '</button>'
+}
+
+// 往前加载一段。**滚动锚定必须同步做完**，中间不许插 requestAnimationFrame ——
+// 插了就会先看到一帧跳到顶部。
+// 读 scrollHeight 会强制回流，这里正需要它：要拿到重画之后的真实高度
+function cvMoreEarly() {
+  if (_cvWinFrom <= 0) return
+  var c = ctFindContact(_cvId)
+  if (!c) return
+
+  var oldH = _cvBodyEl.scrollHeight
+  var oldTop = _cvBodyEl.scrollTop
+
+  _cvWinFrom -= CV_PAGE
+  if (_cvWinFrom < 0) _cvWinFrom = 0
+  cvRenderList(ctFace(c))
+
+  _cvBodyEl.scrollTop = _cvBodyEl.scrollHeight - oldH + oldTop
 }
 
 // 一份消息拼成的行 html。会话页与「头像显示」页的预览共用这一份 ——
@@ -1686,10 +1440,6 @@ function cvTransPlain(text) {
     t = t.trim()
     return t ? '（' + t + '）' : ''
   })
-}
-
-function cvTransStrip(text) {
-  return text.replace(CV_TR_RE, '')
 }
 
 // 点一下把这条消息的译文放下来，再点一下收回去。重画列表时靠 cvTransHost() 贴回去，
@@ -1949,12 +1699,6 @@ function cvStopPlay() {
 // ===== 转账 =====
 // 分换成显示用的两位小数，三位一撇。不带 ¥，符号由各处自己拼 ——
 // 卡上的 ¥ 要单独收小一档，混在这里出不来
-function cvPayText(cents) {
-  var s = (cents / 100).toFixed(2)
-  var dot = s.indexOf('.')
-  return s.slice(0, dot).replace(/\B(?=(\d{3})+$)/g, ',') + s.slice(dot)
-}
-
 // 金额的显示片段。¥ 单独收在 <i> 里：它要比数字小一档、还要提到数字的肩上，
 // 混在纯文本里出不来。卡与详情弹窗共用这一份，两处的金额才是同一个长相
 function cvPayNumHtml(cents) {
@@ -3234,8 +2978,29 @@ function cvQuoteTap(chip) {
   if (!m || !m.q) return
 
   var target = cvRowEl(m.q.id)
+  // 画出来的只有窗口里那一截，原文可能还在窗口上面（《39》§7.5）。
+  // 先把窗口扩到包住它再跳；扩不到才是真的被删了
+  if (!target) target = cvWinExpandTo(m.q.id)
   if (!target) { showToast(CV_Q_GONE); return }
   cvJumpTo(target)
+}
+
+// 把窗口起点挪到能包住这条消息，重画之后把它的行元素交出去。
+// 找不到这条消息（真被删了）返回 null，窗口一动不动
+function cvWinExpandTo(msgId) {
+  var list = cvList(_cvId)
+  var at = -1
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].id === msgId) { at = i; break }
+  }
+  if (at < 0 || at >= _cvWinFrom) return null
+
+  var c = ctFindContact(_cvId)
+  if (!c) return null
+  // 多留一段：跳过去之后上面还有得看，不至于一落地就顶在列表最上沿
+  _cvWinFrom = at > CV_PAGE ? at - CV_PAGE : 0
+  cvRenderList(ctFace(c))
+  return cvRowEl(msgId)
 }
 
 // 跳过去并亮一下。滚动不做平滑 —— 与打开、发送后跳到底是同一个说法，
@@ -3397,22 +3162,29 @@ function cvExitPick() {
 
 // 勾选状态、计数、全选键的字、底栏的可用与否都从这一处刷
 function cvPaintPick() {
+  // **计数从 _cvPicked 来，不是数画出来的行**：窗口外那些也算勾上了（《39》§7.7）。
+  // 上色只对窗口内的行做 —— 窗口外的行还没画出来，本来也没什么好上色的
   var rows = _cvListEl.querySelectorAll('.cv-row')
-  var n = 0
-
   for (var i = 0; i < rows.length; i++) {
-    if (_cvPicked[rows[i].getAttribute('data-id')] === true) {
-      rows[i].classList.add('is-picked')
-      n++
-    } else {
-      rows[i].classList.remove('is-picked')
-    }
+    var on = _cvPicked[rows[i].getAttribute('data-id')] === true
+    rows[i].classList[on ? 'add' : 'remove']('is-picked')
   }
 
+  var n = cvPickedCount()
+  var total = cvList(_cvId).length
+
   _cvPickCountEl.textContent = n ? '已选 ' + n + ' 项' : CV_PICK_NONE
-  _cvPickAllEl.textContent = (rows.length && n === rows.length) ? '取消全选' : '全选'
+  _cvPickAllEl.textContent = (total && n === total) ? '取消全选' : '全选'
   if (n) _cvPickBarEl.classList.remove('is-idle')
   else _cvPickBarEl.classList.add('is-idle')
+}
+
+function cvPickedCount() {
+  var n = 0
+  for (var id in _cvPicked) {
+    if (Object.prototype.hasOwnProperty.call(_cvPicked, id) && _cvPicked[id] === true) n++
+  }
+  return n
 }
 
 function cvTogglePick(row) {
@@ -3424,17 +3196,20 @@ function cvTogglePick(row) {
 }
 
 // 已经全勾上时这颗键变成「取消全选」，再点一次清空
+// **遍历数据，不是遍历画出来的行**（《39》§7.7）：
+// 全站没有别的「清空聊天记录」入口，清干净一条一千条的会话只有这一条路。
+// 只勾窗口里那 60 条的话，用户要点十七次横条才能清完 —— 那是功能倒退
 function cvPickAll() {
-  var rows = _cvListEl.querySelectorAll('.cv-row')
-  var all = rows.length > 0
+  var list = cvList(_cvId)
+  var all = list.length > 0
 
-  for (var i = 0; i < rows.length; i++) {
-    if (_cvPicked[rows[i].getAttribute('data-id')] !== true) { all = false; break }
+  for (var i = 0; i < list.length; i++) {
+    if (_cvPicked[list[i].id] !== true) { all = false; break }
   }
 
   _cvPicked = {}
   if (!all) {
-    for (var j = 0; j < rows.length; j++) _cvPicked[rows[j].getAttribute('data-id')] = true
+    for (var j = 0; j < list.length; j++) _cvPicked[list[j].id] = true
   }
   cvPaintPick()
 }
@@ -3486,6 +3261,7 @@ function openChatRoom(contactId) {
   var c = ctFindContact(contactId)
   if (!c) return
   _cvId = contactId
+  cvWinReset()                               // 每次打开都回到末尾 60 条，不继承上次翻到哪
 
   if (!_cvEl) {
     _cvEl = buildChatRoomPage()
@@ -3553,6 +3329,7 @@ function closeChatRoom() {
   cvHoldFlush()                              // 逐条弹出的计时器同理。捂着的那几条本来就在库里，
                                              // 下次进来它们全在，一条都不少
   cvExitPick()                               // 多选态也不能跟着滑出去，下次进来还得是它
+  _cvWinFrom = 0                             // 翻到哪一段不留给下次，下次进来一律是末尾 60 条
   cvSetQuote(null)                           // 引的是这条会话里的消息，人都退出去了它没有意义
   _cvEl.classList.remove('show')
   _cvEl.setAttribute('aria-hidden', 'true')

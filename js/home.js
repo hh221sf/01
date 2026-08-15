@@ -283,8 +283,9 @@ function showDevBanner(appName) {
 //   clean  可选，模块自己那点额外的收尾（撤 blob 地址、清内存缓存）
 var APP_ENTRY = {
   chat: {
-    mod: 'chat', open: 'openChatApp',
-    // .ct-page 是个共用外壳：主页面、编辑资料、会话设置、四个美化页、钱包、收藏都带着它
+    mod: 'chat-core', open: 'openChatApp',
+    // .ct-page 是个共用外壳：主页面、编辑资料、会话设置、四个美化页、钱包、收藏都带着它。
+    // 聊天拆成三包之后，卸载仍然按「应用」整体来 —— 回到主屏就把三包建过的页一起摘掉
     pages: ['.ct-page', '.cr-page', '.cv-page'],
     refs: ['_ct', '_cv', '_cr', '_cs', '_cw', '_cf'],
     clean: 'chatUnloadClean'

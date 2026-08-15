@@ -284,8 +284,9 @@ function bootAiCatchUp() {
   }
   if (!any) return
 
-  // 有活没干完才把 chat 那一包静默拉进来。只落库、只更新会话行，不建任何 DOM
-  qpLoad('chat', function() {
+  // 有活没干完才把会话页那一包静默拉进来（落库要 chat-ai + cvPush）。
+  // 只落库、只更新会话行，不建任何 DOM
+  qpLoad('chat-view', function() {
     if (typeof cvAiWake === 'function') cvAiWake()
   })
 }

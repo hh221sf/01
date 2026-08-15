@@ -190,44 +190,60 @@ var QP_MODULES = {
     ]
   },
 
-  // 全站最大的一包。P2 会把它拆成 chat-core（点 Chat）/ chat-view（点会话）两段
-  'chat': {
-    deps: ['settings', 'avatar', 'profile', 'world', 'preset'],
+  // ===== 聊天拆三段（P2）=====
+  // 点 Chat 只加载 chat-core，点某条会话行才加载 chat-view，点钱包才加载 chat-wallet。
+  // 拆得开的前提是 chat-msg.js：会话行要的摘要与时间原本在 chat-room.js 那三千行里
+
+  'chat-core': {
+    deps: ['settings', 'avatar', 'profile'],
+    css: ['css/chat/chat-register.css?v=1.2.0', 'css/chat/chat-main.css?v=1.7.0'],
+    js: [
+      // chat-msg 必须排在 chat-main 之前：会话行渲染就要 cvLast() / cvSummary()
+      'js/chat/chat-msg.js?v=1.0.0',
+      'js/chat/chat-register.js?v=1.2.0',
+      'js/chat/chat-main.js?v=1.11.0'
+    ]
+  },
+
+  // 会话页那一整套：气泡、四个美化页、真语音、收藏、魔法棒。
+  // world / preset 是魔法棒拼提示词要的，跟着这一半走 —— 没进过会话就不会被拉下来
+  'chat-view': {
+    deps: ['chat-core', 'world', 'preset'],
     css: [
-      'css/chat/chat-register.css?v=1.2.0',
-      'css/chat/chat-main.css?v=1.7.0',
-      'css/chat/chat-room.css?v=2.15.0',
+      'css/chat/chat-room.css?v=2.16.0',
       'css/chat/chat-set.css?v=1.2.0',
       'css/chat/chat-set-avatar.css?v=1.0.0',
       'css/chat/chat-set-wall.css?v=1.0.0',
       'css/chat/chat-set-bubble.css?v=1.0.1',
       'css/chat/chat-set-voice.css?v=1.1.0',
-      'css/chat/chat-wallet.css?v=1.2.0',
       'css/chat/chat-fav.css?v=1.0.0'
     ],
     js: [
-      'js/chat/chat-register.js?v=1.2.0',
-      'js/chat/chat-main.js?v=1.10.1',
       // chat-room 要用 chat-main 的 ctFindContact() / ctFace() / ctRenderChats()
-      'js/chat/chat-room.js?v=2.18.0',
+      'js/chat/chat-room.js?v=3.0.0',
       'js/chat/chat-set.js?v=1.6.0',
       'js/chat/chat-set-avatar.js?v=1.0.2',
       'js/chat/chat-set-wall.js?v=1.0.2',
       'js/chat/chat-set-bubble.js?v=1.0.2',
       'js/chat/chat-set-voice.js?v=1.1.0',
-      'js/chat/chat-voice-tts.js?v=1.0.0',
-      'js/chat/chat-wallet.js?v=1.2.0',
-      // chat-fav 要用 chat-room 的 cvNormalizeMsg() / cvSummary() / cvRcRows()
+      'js/chat/chat-voice-tts.js?v=1.1.0',
+      // chat-fav 要用 chat-room 的 cvRcRows() 与 chat-msg 的 cvNormalizeMsg() / cvSummary()
       'js/chat/chat-fav.js?v=1.0.0',
       // ai-inbox 与 service.js 共用同一份，改了它要同步改 service.js 里那句 importScripts
       'js/chat/ai-inbox.js?v=1.0.0',
       'js/chat/chat-ai.js?v=1.4.0'
     ]
+  },
+
+  'chat-wallet': {
+    deps: ['chat-core'],
+    css: ['css/chat/chat-wallet.css?v=1.2.0'],
+    js: ['js/chat/chat-wallet.js?v=1.2.0']
   }
 }
 
 // 空闲预取的顺序：常用的排前面。断网 / 省流量时整个跳过（见 qpPrefetch）
-var QP_PREFETCH = ['chat', 'settings', 'profile', 'theme', 'world', 'music', 'terminal']
+var QP_PREFETCH = ['chat-core', 'settings', 'chat-view', 'profile', 'theme', 'world', 'music', 'terminal']
 
 var QP_CSS_TIMEOUT = 3000        // 个别浏览器在 304 时不触发 link.onload，超时按成功处理
 

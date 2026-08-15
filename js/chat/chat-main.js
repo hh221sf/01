@@ -225,6 +225,41 @@ function ctPad(n) {
   return n < 10 ? '0' + n : String(n)
 }
 
+// ===== 下一级页面：点下去才加载 =====
+// 会话页 / 收藏在 chat-view 包，钱包在 chat-wallet 包（《39》§6.2）。
+// **先加载完再打开**：openXxx 会建好 DOM、填好数据、强制回流一次之后才播滑入，
+// 所以滑入动画的第一帧就是最终的样子
+var _ctOpening = false
+
+function ctOpenLazy(mod, fn, arg) {
+  if (qpReady(mod)) { window[fn](arg); return }
+  if (_ctOpening) return          // 加载途中再点一下就忽略，不排队也不重复发请求
+  _ctOpening = true
+  qpLoad(mod, function() {
+    _ctOpening = false
+    window[fn](arg)
+  }, function() {
+    _ctOpening = false
+    showToast('打开失败，请检查网络')
+  })
+}
+
+// 收藏那份存档的键。与 chat-fav.js 的 CF_KEY 是同一个 —— 那份在 chat-view 包里，
+// 「我的」页只是要个数字、注销只是要删掉它，不值得为这两件事把整包拉进来。
+// 改键名时两处一起改
+var CT_FAV_KEY = 'chat.favorites'
+
+function ctStarCount() {
+  if (typeof cfCount === 'function') return cfCount()
+  var raw = storeGet(CT_FAV_KEY, null)
+  return Object.prototype.toString.call(raw) === '[object Array]' ? raw.length : 0
+}
+
+function ctClearStars() {
+  if (typeof cfClearAll === 'function') { cfClearAll(); return }
+  storeRemove(CT_FAV_KEY)
+}
+
 // ===== 入口：注册与否在这里分流 =====
 function openChatApp() {
   ctLoad()
@@ -764,8 +799,8 @@ function ctHandleAction(act) {
   if (act === 'row-close') { ctCloseRowModal(); return }
   if (act === 'row-delete') { ctDeleteContact(); return }
   if (act === 'me-edit') { openMeEditPage(); return }
-  if (act === 'wallet-open') { openWalletPage(); return }
-  if (act === 'fav-open') { openFavPage(); return }
+  if (act === 'wallet-open') { ctOpenLazy('chat-wallet', 'openWalletPage'); return }
+  if (act === 'fav-open') { ctOpenLazy('chat-view', 'openFavPage'); return }
   if (act === 'me-avatar') { ctPickAvatar(); return }
   if (act === 'me-fold') { ctToggleMeFold(); return }
   if (act === 'me-save') { ctSaveMe(); return }
@@ -1025,7 +1060,7 @@ function ctToggleFold(key) {
 
 // 会话行进会话页，名片行打开好友弹窗 —— 删好友只有通讯录页一个入口
 function ctOpenRow(id, kind) {
-  if (kind === 'chat') { openChatRoom(id); return }
+  if (kind === 'chat') { ctOpenLazy('chat-view', 'openChatRoom', id); return }
   ctOpenRowModal(id)
 }
 
@@ -1215,7 +1250,7 @@ function ctFillMeCard() {
   _ctMeFaceImgEl.src = _ctAccount ? _ctAccount.avatar : AVATAR_FALLBACK
 
   _ctMeFriendEl.textContent = String(_ctContacts.length)
-  _ctMeStarEl.textContent = String(cfCount())
+  _ctMeStarEl.textContent = String(ctStarCount())
 }
 
 function ctFillMeForm() {
@@ -1373,7 +1408,7 @@ function ctLogout() {
   storeRemove(CT_ACCOUNT_KEY)
   storeRemove(CT_CONTACTS_KEY)
   cvClearAll()                               // 聊天记录跟着账号一起走
-  cfClearAll()                               // 收藏同理，它收的就是那些聊天记录
+  ctClearStars()                             // 收藏同理，它收的就是那些聊天记录
   _ctAccount = null
   _ctContacts = []
 
@@ -1467,8 +1502,9 @@ function closeChatMainPage() {
   closeAvatarPicker()                        // 头像弹窗在本页之上，不能留在屏幕上
   ctCloseAllModals()
   ctEditHideNow()                            // 编辑资料页盖在本页之上，跟着一起撤
-  cwHideNow()                                // 钱包页同理
-  cfHideNow()                                // 收藏页同理
+  // 钱包页与收藏页在别的包里，没点进去过就不存在
+  if (typeof cwHideNow === 'function') cwHideNow()
+  if (typeof cfHideNow === 'function') cfHideNow()
 
   // 先把主屏恢复出来再滑出，否则滑出过程中背后是空的
   var home = document.getElementById('home-page')
@@ -1493,8 +1529,8 @@ function ctHideNow() {
   closeAvatarPicker()
   ctCloseAllModals()
   ctEditHideNow()
-  cwHideNow()
-  cfHideNow()
+  if (typeof cwHideNow === 'function') cwHideNow()
+  if (typeof cfHideNow === 'function') cfHideNow()
 
   _ctEl.classList.add('is-swap')
   _ctEl.classList.remove('show')
