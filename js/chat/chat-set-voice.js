@@ -20,8 +20,8 @@ var CSV_SAVE_FAIL = '设置没能存下'
 // 跟随的话，全局一改，所有角色的音色会同时失效（voice_id 不跨服务商通用）。
 // 默认 MiniMax
 var CSV_PROVIDERS = [
-  { id: 'minimax',    name: 'MiniMax',    sub: '中文音色更自然' },
-  { id: 'elevenlabs', name: 'ElevenLabs', sub: '官方音色均为英美口音' }
+  { id: 'minimax',    name: 'MiniMax',    sub: '内置音色均为中文音色优先' },
+  { id: 'elevenlabs', name: 'ElevenLabs', sub: '官方音色均为英美口音优先' }
 ]
 var CSV_PROVIDER_DEFAULT = 'minimax'
 
@@ -155,9 +155,6 @@ var CSV_EL_SLIDERS = [
   { key: 'style',           label: '风格强度', min: 0,   max: 1,   step: 0.05, def: 0,    left: '弱',   right: '强' },
   { key: 'speed',           label: '语速',     min: 0.7, max: 1.2, step: 0.05, def: 1,    left: '慢',   right: '快' }
 ]
-
-var CSV_NOTE = '这一页只作用于当前这条会话。本页不联网、不试听，也不产生费用；' +
-               '填错的 voice_id 要等语音条真正播放时才会报错。'
 
 // ===== 存储 =====
 // 一张表存全部会话。这里存的是「结果」——音色只有一个 voiceId，
@@ -376,7 +373,7 @@ function csvPageHtml() {
                '<span class="cs-row-ico"><re-icon icon="headphones-sound" size="20"></re-icon></span>' +
                '<span class="cs-row-text">' +
                  '<span class="cs-row-name">启用语音</span>' +
-                 '<span class="cs-row-desc">关掉时这个角色的语音条仍是模拟播放</span>' +
+                 '<span class="cs-row-desc">关闭将不再自动生成角色语音</span>' +
                '</span>' +
                '<button class="img-switch csv-switch" type="button" data-act="csv-enable"' +
                  ' aria-pressed="false" aria-label="启用语音"></button>' +
@@ -400,8 +397,6 @@ function csvPageHtml() {
            '<div class="api-btn-row">' +
              '<button class="api-btn api-btn-primary" type="button" data-act="csv-save">保存</button>' +
            '</div>' +
-
-           '<div class="csv-note">' + escapeHtml(CSV_NOTE) + '</div>' +
          '</div>' +
 
          csvModalHtml()
