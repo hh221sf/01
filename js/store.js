@@ -7,9 +7,14 @@
 // boot.js 用它把整个启动流程挡在后面，用户能点到的时候数据一定已经就位。
 
 var STORE_DB = 'quphone'
-var STORE_DB_VERSION = 1
+var STORE_DB_VERSION = 2         // 1 → 2：新增 doc 仓库（《39》§8.2）
 var STORE_KV = 'kv'              // 通用键值，开机全量读进内存
 var STORE_BLOB = 'blob'          // 二进制大块（字体字模），只按需读，绝不进内存镜像
+// 大块的普通对象（一条会话的全部消息）。规矩照抄 blob 那一半：
+// **不参与开机装载，只按需异步读**。区别只在存的是可序列化对象不是二进制，
+// 而且要能按前缀列键。为什么要有它：kv 是开机全量读进内存的，
+// 把上千条消息塞进一个 kv 键，等于每次开机都把它们全搬进内存（《39》§8.1）
+var STORE_DOC = 'doc'
 var STORE_VERSION = 1            // 值的格式版本，对不上就当没有
 
 // 开库卡住时不能把整个应用挡在启动页上，超时就当没有存储继续跑
@@ -22,6 +27,11 @@ var _storeDead = false           // 无痕模式 / 禁用存储：应用照常�
 var _storeWaiting = []
 var _storeDirty = {}             // 待落盘的键
 var _storeFlushTimer = null
+
+// doc 仓库的待写缓冲：storeDocSet 收下的值先躺在这里，与 kv 共用同一个 flush。
+// 它只装「这一轮还没落盘的」，落完就清空 —— **不是内存镜像**，不许拿它当缓存读
+var _storeDocPending = {}
+var _storeDocDel = {}            // 待删的 doc 键，与上面那张表互斥
 
 function storeHas(obj, key) {
   return Object.prototype.hasOwnProperty.call(obj, key)
@@ -39,10 +49,13 @@ function storeInit() {
     return
   }
 
+  // 老库升级与新库首建走同一条路：一律「没有才建」。
+  // 版本号从 1 升到 2 时，老用户在这里补出 doc 仓库，原有两个仓库一个字都不动
   req.onupgradeneeded = function() {
     var db = req.result
     if (!db.objectStoreNames.contains(STORE_KV)) db.createObjectStore(STORE_KV)
     if (!db.objectStoreNames.contains(STORE_BLOB)) db.createObjectStore(STORE_BLOB)
+    if (!db.objectStoreNames.contains(STORE_DOC)) db.createObjectStore(STORE_DOC)
   }
   req.onsuccess = function() {
     _storeDb = req.result
@@ -165,15 +178,39 @@ function storeFlush(done) {
     if (storeHas(_storeDirty, k)) keys.push(k)
   }
   _storeDirty = {}
-  if (!keys.length) { if (cb) cb(); return }
+
+  // doc 那一半：待写与待删各收一张表，落盘之后一起清空
+  var docPut = _storeDocPending
+  var docDel = _storeDocDel
+  _storeDocPending = {}
+  _storeDocDel = {}
+
+  var docKeys = []
+  var dk
+  for (dk in docPut) { if (storeHas(docPut, dk)) docKeys.push(dk) }
+  for (dk in docDel) { if (storeHas(docDel, dk)) docKeys.push(dk) }
+
+  if (!keys.length && !docKeys.length) { if (cb) cb(); return }
 
   var tx
   try {
-    tx = _storeDb.transaction(STORE_KV, 'readwrite')
+    // kv 与 doc 在**同一个事务**里落：一条消息落库同时要写 doc（正文）与 kv（索引），
+    // 分两个事务的话中途失败会留下「索引说有 101 条、正文只有 100 条」这种对不上的库
+    var names = docKeys.length ? [STORE_KV, STORE_DOC] : STORE_KV
+    tx = _storeDb.transaction(names, 'readwrite')
     var store = tx.objectStore(STORE_KV)
     for (var i = 0; i < keys.length; i++) {
       if (storeHas(_storeCache, keys[i])) store.put({ v: STORE_VERSION, d: _storeCache[keys[i]] }, keys[i])
       else store['delete'](keys[i])
+    }
+    if (docKeys.length) {
+      var ds = tx.objectStore(STORE_DOC)
+      for (dk in docPut) {
+        if (storeHas(docPut, dk)) ds.put({ v: STORE_VERSION, d: docPut[dk] }, dk)
+      }
+      for (dk in docDel) {
+        if (storeHas(docDel, dk)) ds['delete'](dk)
+      }
     }
   } catch (e) {
     storeWriteFailed()
@@ -273,12 +310,12 @@ function storeBlobBatch(afterKey, count, step, done, fail) {
 // kv 与 blob 在**一个事务**里删完，done 之后才算真的落盘。
 // 不能改用逐个 storeRemove() + storeBlobDel()：前者攒到下一个 tick 才落盘、后者
 // 一个键一个事务且不给回调，而调用方紧接着就要 reload —— 那一 reload 会把没跑完的全冲掉
-function storePurge(kvKeys, blobKeys, done, fail) {
+function storePurge(kvKeys, blobKeys, done, fail, docKeys) {
   if (_storeDead || !_storeDb) { fail(); return }
 
   var tx
   try {
-    tx = _storeDb.transaction([STORE_KV, STORE_BLOB], 'readwrite')
+    tx = _storeDb.transaction([STORE_KV, STORE_BLOB, STORE_DOC], 'readwrite')
 
     var kvStore = tx.objectStore(STORE_KV)
     for (var i = 0; i < kvKeys.length; i++) {
@@ -289,6 +326,14 @@ function storePurge(kvKeys, blobKeys, done, fail) {
 
     var blobStore = tx.objectStore(STORE_BLOB)
     for (var j = 0; j < blobKeys.length; j++) blobStore['delete'](blobKeys[j])
+
+    var docStore = tx.objectStore(STORE_DOC)
+    var list = docKeys || []
+    for (var d = 0; d < list.length; d++) {
+      docStore['delete'](list[d])
+      delete _storeDocPending[list[d]]  // 理由同 kv：待写的会把刚删的写回来
+      delete _storeDocDel[list[d]]
+    }
   } catch (e) {
     fail()
     return
@@ -312,12 +357,15 @@ function storeWipe(done, fail) {
     _storeFlushTimer = null
   }
   _storeDirty = {}
+  _storeDocPending = {}
+  _storeDocDel = {}
 
   var tx
   try {
-    tx = _storeDb.transaction([STORE_KV, STORE_BLOB], 'readwrite')
+    tx = _storeDb.transaction([STORE_KV, STORE_BLOB, STORE_DOC], 'readwrite')
     tx.objectStore(STORE_KV).clear()
     tx.objectStore(STORE_BLOB).clear()
+    tx.objectStore(STORE_DOC).clear()
   } catch (e) {
     fail()
     return
@@ -329,6 +377,129 @@ function storeWipe(done, fail) {
   }
   tx.onerror = function() { fail() }
   tx.onabort = function() { fail() }
+}
+
+// ===== doc 仓库 =====
+// 大块的普通对象，一条会话的全部消息走这里（《39》§8.2）。
+// 与 blob 同一条规矩：**不参与开机装载，只按需异步读**。
+// 写走与 kv 相同的攒批 flush —— 不要另起一套落盘机制，两套迟早对不上。
+
+function storeDocSet(key, value) {
+  if (!_storeReady) {
+    console.error('storeDocSet: 存储未就绪就写「' + key + '」，把调用挪进 storeReady()')
+    return false
+  }
+  if (_storeDead) return false
+
+  // 快照一份再存，理由与 storeSet 同：调用方拿着同一个对象继续改时，待写的那份不能跟着变
+  var snap
+  try {
+    snap = JSON.parse(JSON.stringify(value))
+  } catch (e) {
+    return false
+  }
+
+  delete _storeDocDel[key]       // 同一轮里先删后写，以写为准
+  _storeDocPending[key] = snap
+  storeMarkDocDirty()
+  return true
+}
+
+function storeDocDel(key) {
+  if (!_storeReady || _storeDead) return
+  delete _storeDocPending[key]   // 同一轮里先写后删，以删为准
+  _storeDocDel[key] = true
+  storeMarkDocDirty()
+}
+
+// 攒批用的是 kv 那一个计时器：两边共用同一趟事务，只能有一个闸
+function storeMarkDocDirty() {
+  if (_storeFlushTimer !== null) return
+  _storeFlushTimer = setTimeout(storeFlush, 0)
+}
+
+// 读一条。**待写缓冲要先查**：刚写完就读的话，那一份还没落盘，
+// 直接去库里读会读到上一版，表现是「发完消息立刻退出再进来，最后一条没了」
+function storeDocGet(key, done, fail) {
+  if (storeHas(_storeDocDel, key)) { done(null); return }
+  if (storeHas(_storeDocPending, key)) {
+    var pending = _storeDocPending[key]
+    // 异步回调，与走库那条路的时序一致 —— 调用方不必为两种情况写两套
+    setTimeout(function() { done(pending) }, 0)
+    return
+  }
+  if (!_storeDb) { fail(); return }
+
+  storeDocRun('readonly', function(store) {
+    return store.get(key)
+  }, function(box) {
+    done(box && box.v === STORE_VERSION ? box.d : null)
+  }, fail)
+}
+
+// 只走 key cursor，一个 value 都不碰 —— 给数据统计与导出用。
+// 用 getAllKeys 的话老 WebView 不一定有，游标是 IndexedDB 的地基
+function storeDocKeys(prefix, done, fail) {
+  var out = []
+  var p = prefix || ''
+  // 待写的那些也算数：刚拆完还没落盘就导出的话，少了它们就是少了半份数据
+  for (var k in _storeDocPending) {
+    if (storeHas(_storeDocPending, k) && k.indexOf(p) === 0) out.push(k)
+  }
+  if (!_storeDb) { setTimeout(function() { done(out) }, 0); return }
+
+  var tx, req
+  try {
+    tx = _storeDb.transaction(STORE_DOC, 'readonly')
+    req = tx.objectStore(STORE_DOC).openKeyCursor()
+  } catch (e) {
+    fail()
+    return
+  }
+
+  var settled = false
+  req.onsuccess = function() {
+    if (settled) return
+    var cur = req.result
+    if (!cur) {
+      settled = true
+      done(out)
+      return
+    }
+    var key = String(cur.key)
+    if (key.indexOf(p) === 0 && !storeHas(_storeDocPending, key) && !storeHas(_storeDocDel, key)) {
+      out.push(key)
+    }
+    cur['continue']()
+  }
+  req.onerror = function() { if (!settled) { settled = true; fail() } }
+  tx.onabort = function() { if (!settled) { settled = true; fail() } }
+}
+
+function storeDocRun(mode, work, done, fail) {
+  if (!_storeDb) { fail(); return }
+
+  var settled = false
+  function finish(ok, value) {
+    if (settled) return
+    settled = true
+    if (ok) done(value)
+    else fail()
+  }
+
+  var tx, req
+  try {
+    tx = _storeDb.transaction(STORE_DOC, mode)
+    req = work(tx.objectStore(STORE_DOC))
+  } catch (e) {
+    finish(false)
+    return
+  }
+
+  tx.onabort = function() { finish(false) }
+  tx.onerror = function() { finish(false) }
+  if (mode === 'readwrite') tx.oncomplete = function() { finish(true) }
+  else req.onsuccess = function() { finish(true, req.result) }
 }
 
 // ===== 二进制仓库 =====

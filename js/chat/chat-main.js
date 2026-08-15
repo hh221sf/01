@@ -244,6 +244,35 @@ function ctOpenLazy(mod, fn, arg) {
   })
 }
 
+// 打开会话：**包与消息并发拉**，两个都到齐才开（《39》§8.4）。
+// 读盘那一下正好被模块加载遮住，不额外增加等待。
+// 读不出来绝不硬开：当空的开进去，用户一发消息就把空的写回去，那才是真的丢数据
+function ctOpenRoom(id) {
+  if (_ctOpening) return
+  _ctOpening = true
+
+  var modOk = false, docOk = false, failed = false
+  function step(which, ok) {
+    if (failed) return
+    if (!ok) {
+      failed = true
+      _ctOpening = false
+      showToast(which === 'mod' ? '打开失败，请检查网络' : '聊天记录读取失败，请重试')
+      return
+    }
+    if (which === 'mod') modOk = true
+    else docOk = true
+    if (!modOk || !docOk) return
+    _ctOpening = false
+    openChatRoom(id)
+  }
+
+  if (qpReady('chat-view')) step('mod', true)
+  else qpLoad('chat-view', function() { step('mod', true) }, function() { step('mod', false) })
+
+  cvLoadDoc(id, function(ok) { step('doc', ok) })
+}
+
 // 收藏那份存档的键。与 chat-fav.js 的 CF_KEY 是同一个 —— 那份在 chat-view 包里，
 // 「我的」页只是要个数字、注销只是要删掉它，不值得为这两件事把整包拉进来。
 // 改键名时两处一起改
@@ -262,9 +291,13 @@ function ctClearStars() {
 
 // ===== 入口：注册与否在这里分流 =====
 function openChatApp() {
-  ctLoad()
-  if (!_ctAccount) { openChatRegisterPage(); return }
-  openChatMainPage()
+  // 老结构 → 一条会话一个 doc，一次性，跑在这里而不是开机（《39》§8.6）。
+  // 已经迁过就是一次 storeGet，什么都不做
+  cvMigrate(function() {
+    ctLoad()
+    if (!_ctAccount) { openChatRegisterPage(); return }
+    openChatMainPage()
+  })
 }
 
 // 注册页提交成功后调这里落盘。返回 false 表示没存下，注册页要留在原地
@@ -1060,7 +1093,7 @@ function ctToggleFold(key) {
 
 // 会话行进会话页，名片行打开好友弹窗 —— 删好友只有通讯录页一个入口
 function ctOpenRow(id, kind) {
-  if (kind === 'chat') { ctOpenLazy('chat-view', 'openChatRoom', id); return }
+  if (kind === 'chat') { ctOpenRoom(id); return }
   ctOpenRowModal(id)
 }
 
@@ -1223,7 +1256,8 @@ function ctDeleteContact() {
     return
   }
   _ctContacts = next
-  cvDropMessages(gone.id)                    // 会话是好友关系的附属物，人没了不留孤儿记录
+  cvDropMessages(gone.id)                    // 会话是好友关系的附属物，人没了不留孤儿记录。
+                                             // 异步的，但会话行这时已经按新的好友表重画了，不用等它
   ctCloseRowModal()
   ctRenderChats()
   ctRenderContacts()
@@ -1407,7 +1441,7 @@ function ctCloseLogoutModal() {
 function ctLogout() {
   storeRemove(CT_ACCOUNT_KEY)
   storeRemove(CT_CONTACTS_KEY)
-  cvClearAll()                               // 聊天记录跟着账号一起走
+  cvClearAll()                               // 聊天记录跟着账号一起走。逐条清，异步
   ctClearStars()                             // 收藏同理，它收的就是那些聊天记录
   _ctAccount = null
   _ctContacts = []

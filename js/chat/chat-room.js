@@ -2379,10 +2379,15 @@ function cvAiApply(id, plan) {
   var c = ctFindContact(id)
   if (!c) return
 
-  var all = cvAll()
-  var had = Object.prototype.hasOwnProperty.call(all, id)
-  var before = had ? all[id] : []
+  // 这一轮可能落在别的会话上（信箱唤醒那一路），所以先把那条读出来再改（《39》§8.5）
+  cvEditDoc(id, function(before) { return cvAiBuild(id, plan, before) }, function(ok) {
+    if (!ok) { showToast(CV_PUSH_FAIL); return }
+    cvAiAfterApply(id, c)
+  })
+}
 
+// 拿旧的一份算出新的一份。**只算不写**，写在 cvEditDoc 里
+function cvAiBuild(id, plan, before) {
   var next = []
   var byId = {}
   var i
@@ -2454,13 +2459,16 @@ function cvAiApply(id, plan) {
     fresh.push(m)
   }
 
-  all[id] = next
-  if (!cvSave()) {
-    if (had) all[id] = before
-    else delete all[id]
-    showToast(CV_PUSH_FAIL)
-    return
-  }
+  _cvAiFresh = fresh                         // 落库成功之后那一步要用，见 cvAiAfterApply()
+  return next
+}
+
+// 落库成功之后的收尾。fresh 从上一步递过来 —— 一轮只会有一次，不会串
+var _cvAiFresh = []
+
+function cvAiAfterApply(id, c) {
+  var fresh = _cvAiFresh
+  _cvAiFresh = []
 
   // 这一轮里对方发的语音条现在就去合成（见 PROMPT/39）。放在落库之后、放消息之前：
   // 合成要几秒，气泡该什么时候出来照旧由下面那个队列说了算，两件事互不等待。
@@ -3330,6 +3338,7 @@ function closeChatRoom() {
                                              // 下次进来它们全在，一条都不少
   cvExitPick()                               // 多选态也不能跟着滑出去，下次进来还得是它
   _cvWinFrom = 0                             // 翻到哪一段不留给下次，下次进来一律是末尾 60 条
+  cvDropDoc()                                // 这条会话那份消息从内存里放掉：内存里最多留一条（《39》§8.4）
   cvSetQuote(null)                           // 引的是这条会话里的消息，人都退出去了它没有意义
   _cvEl.classList.remove('show')
   _cvEl.setAttribute('aria-hidden', 'true')

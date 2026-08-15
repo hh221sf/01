@@ -4,7 +4,8 @@
 // 格式是一个**合法 JSON 文件，但一行一条记录**：
 //   {"records":[
 //   {"t":"head",…},
-//   {"t":"kv","k":"chat.messages","v":{…}},
+//   {"t":"kv","k":"chat.contacts","v":{…}},
+//   {"t":"doc","k":"chat.msg.c1","v":[…]},
 //   {"t":"blob","k":"img.i1-1","v":{…}},
 //   {"t":"end"}
 //   ]}
@@ -15,7 +16,10 @@
 //       dsWalkBlobs / dsCollectRefs）。因此本文件必须排在它们之后加载。
 
 var DSIO_FORMAT = 'quphone-backup'
-var DSIO_VERSION = 1                  // 格式版本，改结构必须加一
+// 2：消息从一个 kv 键拆成一条会话一个 doc，新增 t:"doc" 记录（《39》§8.9）。
+// 提这个号是为了**挡住老版本读新备份** —— dsioCheckHead() 会因此给出一句清楚的
+// 「这份备份来自更新的版本」，而不是导进去一堆它不认识的记录、表现成「聊天记录没了」
+var DSIO_VERSION = 2                  // 格式版本，改结构必须加一
 var DSIO_HEAD = '{"records":['        // 首行，固定
 var DSIO_TAIL = ']}'                  // 末行，固定
 
@@ -25,6 +29,10 @@ var DSIO_B64_CHUNK = 0x8000           // 一次 apply 全传会爆调用栈（�
 var DSIO_MERGE_DEPTH = 6              // 合并递归的深度上限，防着被构造得很深的备份卡死
 var DSIO_SLICE_MS = 50                // 连续干这么久就让一次主线程，让界面有机会重绘
 var DSIO_TEXT_MAX = 32 * 1024 * 1024  // 没有 TextDecoder 时只能整份读，超过这个就不收
+
+// 旧版备份里聊天记录那一条 kv 的键名。与 chat-msg.js 的 CV_MSG_KEY 是同一个 ——
+// 那份在 chat-core 包里，从设置页导入时它多半还没加载，这里只好照抄一份
+var DSIO_LEGACY_MSG_KEY = 'chat.messages'
 
 var _dsioMiss = {}                    // storeGet 的哨兵：用它区分「键不存在」和「值就是 null」
 
@@ -67,13 +75,15 @@ function dsioUnb64(b64) {
 // 选中的模块要带走哪些键。图片是跟着引用走的，不是跟着模块走的 ——
 // 只勾「聊天」不勾「图片资产」，导出的也得是「消息 + 它引用的那些照片」，
 // 否则恢复回来是一堆裂图
-function dsioPlan(modIds) {
+// 异步：doc 仓库的键要走一趟游标才拿得到（《39》§8.9 ②）
+function dsioPlan(modIds, done, fail) {
   var pick = {}
   var i
   for (i = 0; i < modIds.length; i++) pick[modIds[i]] = true
 
   var kvKeys = []
   var prefixes = []
+  var docPrefixes = []
   for (i = 0; i < DS_MODULES.length; i++) {
     var m = DS_MODULES[i]
     if (!pick[m.id]) continue
@@ -81,6 +91,9 @@ function dsioPlan(modIds) {
       if (dsioHasKey(m.kv[j])) kvKeys.push(m.kv[j])
     }
     for (var p = 0; p < m.blob.length; p++) prefixes.push(m.blob[p])
+    if (m.doc) {
+      for (var d = 0; d < m.doc.length; d++) docPrefixes.push(m.doc[d])
+    }
   }
 
   // 没登记在 DS_MODULES 里的键**一律一起导出**，不管勾了哪几个模块。
@@ -92,15 +105,45 @@ function dsioPlan(modIds) {
     if (dsKvOwner(all[i]) === DS_OTHER.id) kvKeys.push(all[i])
   }
 
-  return { kvKeys: kvKeys, prefixes: prefixes, refs: dsCollectRefs(kvKeys) }
+  // doc 那一半同一条规矩：勾中的模块按前缀带走，**没登记前缀的一律一起带走**。
+  // storeKeys() 只看得见 kv，doc 仓库在它眼里根本不存在 —— 不补这一趟，
+  // 导出的备份里会一条消息都没有，而且不报任何错
+  storeDocKeys('', function(allDocs) {
+    var docKeys = []
+    for (var k = 0; k < allDocs.length; k++) {
+      var owner = dsDocOwner(allDocs[k])
+      if (owner === DS_OTHER.id) { docKeys.push(allDocs[k]); continue }
+      if (!pick[owner]) continue
+      docKeys.push(allDocs[k])
+    }
+    done({ kvKeys: kvKeys, prefixes: prefixes, docKeys: docKeys })
+  }, function() {
+    // 列不出 doc 键就整趟作废：宁可导不出来，也不能导出一份缺了聊天记录的备份
+    if (fail) fail('读取聊天记录失败，请重试')
+  })
 }
 
-function dsioWantBlob(key, plan) {
+// 一条一条读 doc 交给 onDoc(key, value)，读完调 done()。
+// **读完就丢，全程不驻留** —— 「内存峰值只有最大的那一条记录」这条设计靠的就是它
+function dsioWalkDocs(keys, onDoc, done, alive) {
+  step(0)
+
+  function step(i) {
+    if (alive && !alive()) return
+    if (i >= keys.length) { done(); return }
+    storeDocGet(keys[i], function(v) {
+      if (v !== null && v !== undefined) onDoc(keys[i], v)
+      step(i + 1)
+    }, function() { step(i + 1) })
+  }
+}
+
+function dsioWantBlob(key, plan, refs) {
   for (var i = 0; i < plan.prefixes.length; i++) {
     if (key.indexOf(plan.prefixes[i]) === 0) return true
   }
   // 勾了「图片资产」的话 img. 已经在 prefixes 里，全都要；没勾就只带被引用到的那些
-  if (key.indexOf(ASSET_PREFIX) === 0 && plan.refs[key.slice(ASSET_PREFIX.length)]) return true
+  if (key.indexOf(ASSET_PREFIX) === 0 && refs[key.slice(ASSET_PREFIX.length)]) return true
   // 没登记的前缀一律带走，理由同 dsioPlan 里那段
   if (dsBlobOwner(key) === DS_OTHER.id) return true
   return false
@@ -117,9 +160,22 @@ function dsioBlobRec(key, v) {
 // **全程不拼大字符串**：每条记录 stringify 完立刻变成 Blob 推进数组，
 // 最后 new Blob(parts) 只是把这些句柄串起来，不拷贝内容
 function dsioExport(modIds, onProg, done, fail, alive) {
-  var plan = dsioPlan(modIds)
+  dsioPlan(modIds, function(plan) {
+    dsioExportRun(modIds, plan, onProg, done, fail, alive)
+  }, fail)
+}
+
+// 顺序是 kv 行 → doc 行 → blob 行，**doc 只走一趟**：
+// 每读到一条就立刻 stringify 成记录推进 parts（随即可以丢掉），
+// 顺手把它引用到的 assetId 挑进 refs 表。走完 doc 才开始走 blob——
+// refs 只在走 blob 时才用得上，正好来得及（《39》§8.9 ③）。
+//
+// 绝不能先把所有 doc 读进内存收集 refs 再回头导出：那正好破掉
+// 「内存峰值只有最大的那一条记录」这条设计
+function dsioExportRun(modIds, plan, onProg, done, fail, alive) {
   var parts = []
   var n = 0
+  var refs = dsCollectRefs(plan.kvKeys)      // kv 那一半的引用先收着
 
   // last 为 true 表示这是最后一条，不带逗号 —— 带了整份文件就不是合法 JSON 了。
   // 不要写成 (tail || ',')：传进来的空串是 falsy，会被那个 || 换回逗号
@@ -142,28 +198,38 @@ function dsioExport(modIds, onProg, done, fail, alive) {
   }
   onProg(n)
 
-  var blobN = 0
-  dsWalkBlobs({
-    alive: alive,
-    step: function(key, value) {
-      if (!dsioWantBlob(key, plan)) return
-      line(dsioBlobRec(key, value))
-      n++
-      blobN++
-    },
-    tick: function() { onProg(n) },
-    done: function() {
-      // 末条不带逗号，它同时是「文件没被截断」的凭据，导入时靠它判断完整性
-      line({ t: 'end' }, true)
-      parts.push(new Blob([DSIO_TAIL]))
-      done(new Blob(parts, { type: 'application/json' }), {
-        mods: modIds.length,
-        kv: plan.kvKeys.length,
-        blob: blobN
-      })
-    },
-    fail: fail
-  })
+  var docN = 0
+  dsioWalkDocs(plan.docKeys, function(key, value) {
+    line({ t: 'doc', k: key, v: value })
+    n++
+    docN++
+    var take = dsDocRefTaker(key)             // ① 写记录 ② 顺手挑 assetId，同一趟
+    if (take) take(value, refs)
+    onProg(n)
+  }, function() {
+    var blobN = 0
+    dsWalkBlobs({
+      alive: alive,
+      step: function(key, value) {
+        if (!dsioWantBlob(key, plan, refs)) return
+        line(dsioBlobRec(key, value))
+        n++
+        blobN++
+      },
+      tick: function() { onProg(n) },
+      done: function() {
+        // 末条不带逗号，它同时是「文件没被截断」的凭据，导入时靠它判断完整性
+        line({ t: 'end' }, true)
+        parts.push(new Blob([DSIO_TAIL]))
+        done(new Blob(parts, { type: 'application/json' }), {
+          mods: modIds.length,
+          kv: plan.kvKeys.length + docN,
+          blob: blobN
+        })
+      },
+      fail: fail
+    })
+  }, alive)
 }
 
 // ===== 存文件 =====
@@ -420,7 +486,7 @@ function dsioMerge(oldV, newV, depth) {
 // 调用方拿到 done 之后**必须重载页面**：各模块自己还缓着 _pfChars / _cvAll 这些状态，
 // 只写存储不重载，用户随手一存就把刚导入的覆盖回去了
 function dsioImport(file, mode, onProg, done, fail, alive) {
-  var stat = { added: 0, merged: 0, skipped: 0, blob: 0, bad: 0, whole: false }
+  var stat = { added: 0, merged: 0, skipped: 0, blob: 0, doc: 0, legacy: 0, bad: 0, whole: false }
   var over = mode === 'over'
   var headSeen = false
   var stopped = false
@@ -433,6 +499,7 @@ function dsioImport(file, mode, onProg, done, fail, alive) {
 
   function writeKv(rec) {
     if (typeof rec.k !== 'string' || !rec.k) { stat.bad++; return }
+
     if (over || !dsioHasKey(rec.k)) {
       storeSet(rec.k, rec.v)
       stat.added++
@@ -440,6 +507,51 @@ function dsioImport(file, mode, onProg, done, fail, alive) {
     }
     storeSet(rec.k, dsioMerge(storeGet(rec.k, null), rec.v, 0))
     stat.merged++
+  }
+
+  // doc 的合并语义与 kv 一致：备份优先、数组按 id 并。
+  // 一条会话本身就是一个带 id 的数组，直接走 dsioMergeById —— 比老结构还少一层嵌套，
+  // 同一条消息不会因为两边都有而重复
+  // 老备份里聊天记录是一条 {"t":"kv","k":"chat.messages"}（《39》§8.9 ⑤）。
+  // **绝不能照老路写回 kv** —— 写回去之后库里躺着一份再也没人读的数据，
+  // 用户看到的是「导入成功，聊天记录没了」。
+  // 走和迁移同一个拆分函数（cvImportLegacy）拆成 doc + 索引；拆分逻辑只有那一份，
+  // 写两份必然慢慢走形，而走形的代价是用户的聊天记录。
+  //
+  // 那个函数在 chat-core 包里，从设置页导入时多半还没加载 —— 当场把它拉进来。
+  // 逐行处理本来就支持异步（blob 那一路就是），这里照着来
+  function writeLegacyMsgs(rec, next) {
+    function split() {
+      stat.legacy += cvImportLegacy(rec.v)
+      stat.added++
+      next()
+    }
+    if (typeof cvImportLegacy === 'function') { split(); return }
+    if (typeof qpLoad !== 'function') { stat.bad++; next(); return }
+    qpLoad('chat-core', function() {
+      if (typeof cvImportLegacy === 'function') split()
+      else { stat.bad++; next() }
+    }, function() { stat.bad++; next() })
+  }
+
+  function writeDoc(rec, next) {
+    if (typeof rec.k !== 'string' || !rec.k) { stat.bad++; next(); return }
+    if (over) {
+      if (storeDocSet(rec.k, rec.v)) stat.doc++
+      else stat.bad++
+      next()
+      return
+    }
+    storeDocGet(rec.k, function(had) {
+      var merged = had ? dsioMerge(had, rec.v, 0) : rec.v
+      if (storeDocSet(rec.k, merged)) stat.doc++
+      else stat.bad++
+      next()
+    }, function() {
+      if (storeDocSet(rec.k, rec.v)) stat.doc++
+      else stat.bad++
+      next()
+    })
   }
 
   function writeBlob(rec, next) {
@@ -493,6 +605,8 @@ function dsioImport(file, mode, onProg, done, fail, alive) {
     if (!headSeen) { next(); return }    // 头都没读到就先别往库里写
     if (rec.t === 'end') { stat.whole = true; next(); return }
     if (rec.t === 'blob') { writeBlob(rec, next); return }
+    if (rec.t === 'doc') { writeDoc(rec, next); return }
+    if (rec.t === 'kv' && rec.k === DSIO_LEGACY_MSG_KEY) { writeLegacyMsgs(rec, next); return }
     if (rec.t === 'kv') { writeKv(rec) }
     onProg(stat.added + stat.merged + stat.blob)
     next()
@@ -501,7 +615,7 @@ function dsioImport(file, mode, onProg, done, fail, alive) {
   dsioReadLines(file, onLine, function() {
     if (stopped) return
     if (!headSeen) { fail('这不是 QU PHONE 的备份文件'); return }
-    // kv 是攒着批量落盘的，必须等它真的写完再让调用方 reload
+    // kv 与 doc 都是攒着批量落盘的（共用同一个 flush），必须等它真的写完再让调用方 reload
     storeFlush(function() { done(stat) })
   }, function(msg) {
     if (stopped) return

@@ -8,7 +8,7 @@
 //       preset-seed.js（内置提示词与默认段落表）、
 //       profile.js（PF_KEY / pfNormalizeList）、world.js（WB_KEY_BOOKS / wbNormalizeBooks）、
 //       chat-main.js（CT_ACCOUNT_KEY / CT_CONTACTS_KEY / ctNormalizeAccount / ctNormalizeContacts）、
-//       chat-room.js（CV_MSG_KEY / cvNormalizeAll）。
+//       chat-msg.js（cvLoaded / cvList / cvReadDoc）。
 // 因此本文件必须排在以上文件之后加载。跨文件的读一律先 typeof 判在不在 —— 缺了只是预览里少一段，
 // 不能让整页打不开。
 
@@ -652,12 +652,31 @@ function psContactIdOfChar(charId) {
   return ''
 }
 
+// 消息现在一条会话一个 doc、按需异步读（《39》§8）。这里是**同步**接口，
+// 只交出已经读进来的那一份；没读过就先返回空，由 psPreviewMsgs() 去补一次再重画。
+// 魔法棒那条路不受影响 —— chat-ai.js 调 psAssemble() 时把 msgs 直接传进来了
+var _psPvMsgs = { id: '', list: [] }
+
 function psMsgsOf(contactId) {
   if (!contactId) return []
-  if (typeof cvNormalizeAll !== 'function' || typeof CV_MSG_KEY !== 'string') return []
-  var all = cvNormalizeAll(storeGet(CV_MSG_KEY, null))
-  var list = all[contactId]
-  return Object.prototype.toString.call(list) === '[object Array]' ? list : []
+  if (typeof cvLoaded === 'function' && cvLoaded(contactId)) return cvList(contactId)
+  return _psPvMsgs.id === contactId ? _psPvMsgs.list : []
+}
+
+// 预览要看某个角色的最近对话，而那条会话多半没开着：读一次缓在这儿，读完重画一次。
+// 返回 true 表示「已经发起读盘，这一趟先不画」
+function psPreviewMsgs(contactId, redraw) {
+  if (!contactId) return false
+  if (_psPvMsgs.id === contactId) return false
+  if (typeof cvLoaded === 'function' && cvLoaded(contactId)) return false
+  if (typeof cvReadDoc !== 'function') { _psPvMsgs = { id: contactId, list: [] }; return false }
+
+  _psPvMsgs = { id: contactId, list: [] }    // 先占位，避免读盘途中又被叫一次
+  cvReadDoc(contactId, function(list) {
+    _psPvMsgs = { id: contactId, list: list }
+    redraw()
+  })
+  return true
 }
 
 function psRecent(msgs) {
@@ -1794,6 +1813,8 @@ function psRenderPreview() {
   else _psPvCharValEl.classList.add('is-empty')
 
   var contactId = psContactIdOfChar(_psPreviewChar)
+  // 这条会话的消息还没读进来的话，先去读，读完它自己会再叫一次本函数
+  if (psPreviewMsgs(contactId, psRenderPreview)) return
   var msgs = psMsgsOf(contactId)
   var built = psAssemble({
     preset: _psDraft,

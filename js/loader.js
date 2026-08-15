@@ -67,7 +67,7 @@ var QP_MODULES = {
       'js/api-base.js?v=1.1.0',
       'auth/app-auth.js?v=1.1.0',
       // store 一加载就开始装载 IndexedDB，其余模块的读写都要等它的 storeReady()
-      'js/store.js?v=2.2.0',
+      'js/store.js?v=3.0.0',
       'js/asset-store.js?v=1.0.0',
       // setting-theme 一就绪就往 <html> 上打主题属性
       'js/setting-theme.js?v=1.1.0',
@@ -124,8 +124,8 @@ var QP_MODULES = {
       // setting-version 必须排在 settings 之前：SETTINGS_GROUPS 解析期就要读 VERSION_NO
       'js/setting-version.js?v=1.1.0',
       'js/setting-privacy.js?v=1.0.0',
-      'js/setting-data.js?v=1.4.2',
-      'js/setting-data-io.js?v=1.1.0',
+      'js/setting-data.js?v=2.0.0',
+      'js/setting-data-io.js?v=2.0.0',
       'js/settings.js?v=1.12.0',
       'js/setting-api.js?v=1.4.0',
       // setting-image 复用 setting-api 的公共件与 API_* 常量
@@ -186,7 +186,7 @@ var QP_MODULES = {
     js: [
       // preset-seed 只有常量与默认段落表，必须排在 preset.js 之前
       'js/preset-seed.js?v=1.3.2',
-      'js/preset.js?v=1.3.1'
+      'js/preset.js?v=1.4.0'
     ]
   },
 
@@ -199,9 +199,9 @@ var QP_MODULES = {
     css: ['css/chat/chat-register.css?v=1.2.0', 'css/chat/chat-main.css?v=1.7.0'],
     js: [
       // chat-msg 必须排在 chat-main 之前：会话行渲染就要 cvLast() / cvSummary()
-      'js/chat/chat-msg.js?v=1.0.0',
+      'js/chat/chat-msg.js?v=2.0.0',
       'js/chat/chat-register.js?v=1.2.0',
-      'js/chat/chat-main.js?v=1.11.0'
+      'js/chat/chat-main.js?v=1.12.0'
     ]
   },
 
@@ -220,7 +220,7 @@ var QP_MODULES = {
     ],
     js: [
       // chat-room 要用 chat-main 的 ctFindContact() / ctFace() / ctRenderChats()
-      'js/chat/chat-room.js?v=3.0.0',
+      'js/chat/chat-room.js?v=3.1.0',
       'js/chat/chat-set.js?v=1.6.0',
       'js/chat/chat-set-avatar.js?v=1.0.2',
       'js/chat/chat-set-wall.js?v=1.0.2',

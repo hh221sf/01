@@ -11,6 +11,19 @@
 //
 // 本文件进 chat-core 包，chat-room.js 在 chat-view 包，后者一定排在前者之后。
 
+// ===== 消息怎么存（《39》§8）=====
+// 一条会话一个 doc，**不进开机内存**；另有一份很小的索引留在 kv 里，
+// 会话行要的「最后一条 + 条数」全从索引读，一行正文都不碰。
+//
+// 为什么不能像以前那样一个 kv 键装下所有会话：kv 是开机全量读进内存的，
+// 20 个联系人 × 各 1000 条就是 4~6 MB 常驻，哪怕这次根本没点 Chat；
+// 更糟的是写 —— 每发一条消息都要把那 4~6 MB 完整深拷贝两次。
+var CV_DOC_PREFIX = 'chat.msg.'            // + 好友 id，doc 仓库
+var CV_INDEX_KEY = 'chat.msg.index'        // kv：{ 好友id: { n: 条数, last: 最后一条 } }
+var CV_VER_KEY = 'chat.msg.v'              // kv：迁移标记
+var CV_VER = 2
+
+// 老键。只在迁移与「导入老备份」两处还会读到它，其余地方一律当它不存在
 var CV_MSG_KEY = 'chat.messages'
 
 // 一组最多跨这么久：拿本组第一条的时刻当锚，超出就另起一组。
@@ -39,10 +52,13 @@ var CV_RC_SUM = '[消息已撤回]'             // 会话行摘要与引用预�
 // 译文标记（《28》§0.4）：认标记不认括号，中文正文里正常用的全角括号一律不动
 var CV_TR_RE = /[（(]\s*译\s*[：:]\s*([^（）()]*)[）)]/g
 
-var _cvAll = null                // 全部会话，null 表示还没从存储里读过；读过之后它就是唯一真相
 var _cvSeq = 0
 var _cvId = ''                   // 当前会话的好友 id。会话页打开时由它写，删 / 找都按它来
 var _cvQuote = null              // 正在引用的那条的快照：{ id, me, text }，发出去就清空
+
+// **内存里最多一条会话**，而且只在会话页开着的时候。退出会话就置空
+var _cvDoc = null                // { id: 好友id, list: [消息…] }
+var _cvIndex = null              // 索引的内存镜像，null 表示还没读过
 
 // ===== 数据归一化 =====
 // 只认这五个特例，其余（含没有这个字段的旧数据）一律当文字
@@ -136,42 +152,153 @@ function cvNormalizeMsg(raw) {
   return m
 }
 
+// 一条会话那份数组
+function cvNormalizeList(raw) {
+  var rows = []
+  if (Object.prototype.toString.call(raw) !== '[object Array]') return rows
+  for (var i = 0; i < raw.length; i++) {
+    var m = cvNormalizeMsg(raw[i])
+    if (m) rows.push(m)
+  }
+  return rows
+}
+
+// 老结构 { 好友id: [消息…] }。迁移与导入老备份还会用到
 function cvNormalizeAll(raw) {
   var out = {}
   if (!raw || typeof raw !== 'object') return out
   for (var id in raw) {
     if (!Object.prototype.hasOwnProperty.call(raw, id)) continue
-    var list = raw[id]
-    if (Object.prototype.toString.call(list) !== '[object Array]') continue
-    var rows = []
-    for (var i = 0; i < list.length; i++) {
-      var m = cvNormalizeMsg(list[i])
-      if (m) rows.push(m)
-    }
-    out[id] = rows
+    if (Object.prototype.toString.call(raw[id]) !== '[object Array]') continue
+    out[id] = cvNormalizeList(raw[id])
   }
   return out
 }
 
-// ===== 读写 =====
-function cvAll() {
-  if (_cvAll === null) _cvAll = cvNormalizeAll(storeGet(CV_MSG_KEY, null))
-  return _cvAll
+// ===== 索引 =====
+// 会话行要的只有「最后一条 + 条数」，为这两样把上千条正文搬进内存不值得。
+// 索引里存的是**整条**最后一条消息，不是预先算好的摘要串 —— cvSummary() 的规则会变
+//（撤回、译文、新的消息类型），存字符串就会在库里留下一批按老规则算出来、
+// 再也不会被刷新的摘要。存整条则 cvSummary() 照常跑，一行逻辑都不用改。
+// 体量：一个联系人一条消息，20 个联系人约 5 KB
+function cvIndex() {
+  if (_cvIndex === null) _cvIndex = cvNormalizeIndex(storeGet(CV_INDEX_KEY, null))
+  return _cvIndex
 }
 
-function cvSave() {
-  return storeSet(CV_MSG_KEY, cvAll())
+function cvNormalizeIndex(raw) {
+  var out = {}
+  if (!raw || typeof raw !== 'object') return out
+  for (var id in raw) {
+    if (!Object.prototype.hasOwnProperty.call(raw, id)) continue
+    var rec = raw[id]
+    if (!rec || typeof rec !== 'object') continue
+    var n = typeof rec.n === 'number' && isFinite(rec.n) && rec.n > 0 ? Math.round(rec.n) : 0
+    var last = rec.last ? cvNormalizeMsg(rec.last) : null
+    if (!n || !last) continue          // 两样缺一件这条索引就没有意义
+    out[id] = { n: n, last: last }
+  }
+  return out
+}
+
+// 一条会话写完之后同步索引。空了就把这一项整个删掉，不留空壳
+function cvIndexApply(id, list) {
+  var idx = cvIndex()
+  if (!list || !list.length) delete idx[id]
+  else idx[id] = { n: list.length, last: list[list.length - 1] }
+}
+
+function cvIndexSave() {
+  return storeSet(CV_INDEX_KEY, cvIndex())
+}
+
+function cvDocKey(id) {
+  return CV_DOC_PREFIX + id
+}
+
+// ===== 读写 =====
+// **一次异步，之后同步**：进会话时把这一条读进 _cvDoc，之后 cvList() 照旧是同步的。
+// 不这么做的话渲染、多选、引用、魔法棒、拼提示词全要改成异步，等于把会话页推倒重写。
+
+// 这条会话的消息现在读得到吗
+function cvLoaded(id) {
+  return !!_cvDoc && _cvDoc.id === id
 }
 
 function cvList(id) {
-  var all = cvAll()
-  return Object.prototype.hasOwnProperty.call(all, id) ? all[id] : []
+  if (cvLoaded(id)) return _cvDoc.list
+  // 属于调用顺序写错了，必须报出来 —— 与 storeGet 未就绪时同一个风格。
+  // 静默返回空数组的后果是「会话看着是空的」，然后一发消息就把空的写回去
+  console.error('cvList: 「' + id + '」还没装载就读，先走 cvLoadDoc()')
+  return []
 }
 
-// 聊天主页面的会话行用它取摘要与时间。没有消息时返回 null
+// 进会话前把这一条读进内存。done(ok)；ok 为假表示读盘失败，**这时绝不能开页面** ——
+// 当空的开进去，用户一发消息就会把空的写回去，那才是真的丢数据
+function cvLoadDoc(id, done) {
+  if (cvLoaded(id)) { done(true); return }
+  storeDocGet(cvDocKey(id), function(raw) {
+    _cvDoc = { id: id, list: cvNormalizeList(raw) }
+    done(true)
+  }, function() {
+    done(false)
+  })
+}
+
+// 退出会话时调。内存里最多一条会话，靠的就是这一句
+function cvDropDoc() {
+  _cvDoc = null
+}
+
+// 读一条会话但**不接管 _cvDoc**：预设页的预览要看某个角色的最近对话，
+// 而那条会话多半没开着。读完交给回调，这边不留引用
+function cvReadDoc(id, done) {
+  if (cvLoaded(id)) { done(_cvDoc.list); return }
+  storeDocGet(cvDocKey(id), function(raw) { done(cvNormalizeList(raw)) }, function() { done([]) })
+}
+
+// 把当前这条会话落库：正文写 doc、索引写 kv。
+// 两件事在 store.js 里合成同一个事务，不会出现「索引说 101 条、正文只有 100 条」
+function cvSave() {
+  if (!_cvDoc) return false
+  if (!storeDocSet(cvDocKey(_cvDoc.id), _cvDoc.list)) return false
+  cvIndexApply(_cvDoc.id, _cvDoc.list)
+  return cvIndexSave()
+}
+
+// 聊天主页面的会话行用它取摘要与时间。**读索引，一行正文都不碰**
 function cvLast(id) {
-  var list = cvList(id)
-  return list.length ? list[list.length - 1] : null
+  var rec = cvIndex()[id]
+  return rec ? rec.last : null
+}
+
+function cvCount(id) {
+  var rec = cvIndex()[id]
+  return rec ? rec.n : 0
+}
+
+// 改一条**可能不是当前开着**的会话：读出来交给 fn 改，改完落库。
+// 魔法棒那一路会用到 —— 信箱唤醒时落的那一轮可能属于别的会话。
+// fn(list) 返回新数组；返回 null 表示放弃这一次。done(ok)
+function cvEditDoc(id, fn, done) {
+  function apply(list) {
+    var next = fn(list)
+    if (!next) { if (done) done(false); return }
+
+    if (cvLoaded(id)) {
+      _cvDoc.list = next
+      if (done) done(cvSave())
+      return
+    }
+    // 不是当前这条：写完就丢，不留在内存里
+    var ok = storeDocSet(cvDocKey(id), next)
+    cvIndexApply(id, next)
+    if (done) done(ok && cvIndexSave())
+  }
+
+  if (cvLoaded(id)) { apply(_cvDoc.list); return }
+  storeDocGet(cvDocKey(id), function(raw) { apply(cvNormalizeList(raw)) },
+              function() { if (done) done(false) })
 }
 
 // 会话行的摘要文案
@@ -200,22 +327,54 @@ function cvTransStrip(text) {
   return text.replace(CV_TR_RE, '')
 }
 
-// 好友没了，会话跟着走 —— 留着只会变成永远读不到的垃圾
-function cvDropMessages(id) {
-  var all = cvAll()
-  if (!Object.prototype.hasOwnProperty.call(all, id)) return
-  var gone = all[id]
-  delete all[id]
-  if (cvSave()) cvDropAssets(gone)
+// 好友没了，会话跟着走 —— 留着只会变成永远读不到的垃圾。
+// 正文要先读出来才知道该删哪些图与音频，所以这一件成了异步的。
+// 删好友本来就是「确认弹窗 → 落盘」的流程，多这一步读盘不影响手感
+function cvDropMessages(id, done) {
+  cvReadDoc(id, function(list) {
+    if (cvLoaded(id)) cvDropDoc()          // 正被打开的那条也删了，内存里那份跟着走
+    storeDocDel(cvDocKey(id))
+    delete cvIndex()[id]
+    cvIndexSave()
+    cvDropAssets(list)                     // doc 已经标记删除，图与音频跟着清
+    if (done) done()
+  })
 }
 
-function cvClearAll() {
-  var all = cvAll()
-  for (var id in all) {
-    if (Object.prototype.hasOwnProperty.call(all, id)) cvDropAssets(all[id])
+// 注销账号：把所有会话连同它们的图与音频一起清干净。
+// 走 storeDocKeys 而不是只走索引 —— 索引万一掉了一条，那条 doc 就成了谁也读不到的垃圾
+function cvClearAll(done) {
+  cvDropDoc()
+  storeDocKeys(CV_DOC_PREFIX, function(keys) {
+    cvClearNext(keys, 0, done)
+  }, function() {
+    // 列不出键就只能按索引清，尽力而为
+    var idx = cvIndex()
+    var keys = []
+    for (var id in idx) {
+      if (Object.prototype.hasOwnProperty.call(idx, id)) keys.push(cvDocKey(id))
+    }
+    cvClearNext(keys, 0, done)
+  })
+}
+
+// 一条一条来，不一次性全读进内存 —— 那正是这次改造要避免的事
+function cvClearNext(keys, i, done) {
+  if (i >= keys.length) {
+    _cvIndex = {}
+    storeRemove(CV_INDEX_KEY)
+    if (done) done()
+    return
   }
-  _cvAll = {}
-  storeRemove(CV_MSG_KEY)
+  var key = keys[i]
+  storeDocGet(key, function(raw) {
+    cvDropAssets(cvNormalizeList(raw))
+    storeDocDel(key)
+    cvClearNext(keys, i + 1, done)
+  }, function() {
+    storeDocDel(key)
+    cvClearNext(keys, i + 1, done)
+  })
 }
 
 // 消息没了，它那张图跟着删。图在 blob 仓库里，不在消息这份 kv 数据里 ——
@@ -235,9 +394,12 @@ function cvDropAssets(list) {
 // ex 是各类消息自己那几个字段：转账要 amt「分」，位置要 addr，链接要 url 与 desc。
 // 走对象不走位置参数 —— 只用得上其中一件的调用方不必再拿 0 去占前面的空位
 function cvPush(id, me, text, kind, ex) {
-  var all = cvAll()
-  var had = Object.prototype.hasOwnProperty.call(all, id)
-  var before = had ? all[id] : null
+  // 发消息只可能从开着的那条会话发起。别的情况走 cvEditDoc()
+  if (!cvLoaded(id)) {
+    console.error('cvPush: 「' + id + '」不是当前装载的那条会话')
+    return false
+  }
+  var before = _cvDoc.list
   var more = ex || {}
 
   _cvSeq++
@@ -266,7 +428,7 @@ function cvPush(id, me, text, kind, ex) {
   // 引用在这一处统一挂上：底栏挂着引用条时发出去的**任何一种**消息都是回复，
   // 五个发送口不必各自记得带上它
   if (_cvQuote) row.q = _cvQuote
-  all[id] = (before || []).concat([row])
+  _cvDoc.list = before.concat([row])
 
   if (cvSave()) {
     // 引用条是会话页那边的东西，没打开会话页时它不存在
@@ -275,18 +437,16 @@ function cvPush(id, me, text, kind, ex) {
     return true
   }
 
-  if (had) all[id] = before
-  else delete all[id]
+  _cvDoc.list = before
   return false
 }
 
 // 按 id 从当前会话里删掉若干条，ids 是 { id: true }。
 // 返回真正删掉的条数；落盘失败返回 -1 并把内存还原，绝不假装删掉了
 function cvRemove(ids) {
-  var all = cvAll()
-  if (!Object.prototype.hasOwnProperty.call(all, _cvId)) return 0
+  if (!cvLoaded(_cvId)) return 0
 
-  var before = all[_cvId]
+  var before = _cvDoc.list
   var kept = []
   var dropped = []
   for (var i = 0; i < before.length; i++) {
@@ -297,22 +457,75 @@ function cvRemove(ids) {
   var gone = dropped.length
   if (!gone) return 0
 
-  all[_cvId] = kept
+  _cvDoc.list = kept
   if (cvSave()) {
     cvDropAssets(dropped)
     return gone
   }
 
-  all[_cvId] = before
+  _cvDoc.list = before
   return -1
 }
 
 function cvFind(id) {
-  var list = cvList(_cvId)
+  if (!cvLoaded(_cvId)) return null
+  var list = _cvDoc.list
   for (var i = 0; i < list.length; i++) {
     if (list[i].id === id) return list[i]
   }
   return null
+}
+
+// ===== 老结构 → doc + 索引 =====
+// **迁移与「导入老备份」共用这一份**。写两份必然慢慢走形，而走形的代价是聊天记录。
+// all 是老的 { 好友id: [消息…] }。只写内存待写表，落盘由调用方 storeFlush() 确认
+function cvSplitLegacy(all) {
+  var n = 0
+  for (var id in all) {
+    if (!Object.prototype.hasOwnProperty.call(all, id)) continue
+    var list = all[id]
+    if (!list || !list.length) continue
+    storeDocSet(cvDocKey(id), list)
+    cvIndexApply(id, list)
+    n++
+  }
+  cvIndexSave()
+  return n
+}
+
+// ===== 迁移「只跑一次」=====
+// 跑在用户**第一次点 Chat** 的时候，不占开机。
+//
+// 顺序绝不能反：拆 → 建索引 → **确认真的落盘** → 才删老键。
+// 先删后写、或者不等 flush 就删，中途失败就是整份聊天记录全丢。
+// 失败则原样保留老键，退回老路径读，下次进 Chat 再试一遍
+function cvMigrate(done) {
+  if (storeGet(CV_VER_KEY, 0) === CV_VER) { done(); return }
+
+  var legacy = storeGet(CV_MSG_KEY, null)
+  if (!legacy || typeof legacy !== 'object') {
+    storeSet(CV_VER_KEY, CV_VER)             // 本来就没有老数据，打个标记别再查
+    done()
+    return
+  }
+
+  cvSplitLegacy(cvNormalizeAll(legacy))
+
+  storeFlush(function() {
+    // 走到这里 doc 与索引已经在库里了，现在才敢动老键
+    storeRemove(CV_MSG_KEY)
+    storeSet(CV_VER_KEY, CV_VER)
+    storeFlush(function() { done() })
+  })
+}
+
+// 导入老备份那条路要用（《39》§8.9 ⑤）：备份里的聊天记录是一条
+// {"t":"kv","k":"chat.messages",…}，照着迁移那套拆开写进去，**不碰老键本身**
+function cvImportLegacy(raw) {
+  if (!raw || typeof raw !== 'object') return 0
+  var n = cvSplitLegacy(cvNormalizeAll(raw))
+  if (n) storeSet(CV_VER_KEY, CV_VER)
+  return n
 }
 
 // ===== 时间 =====

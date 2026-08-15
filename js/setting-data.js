@@ -15,11 +15,12 @@
 // 必须同一次改动里补进这张表** —— 漏了不会报错，只会让那份数据从统计、导出、清理里一起消失。
 // 兜底有 dsScan() 的对账：没被认领的键会进「未归类」并 console.warn，别指望它替你记。
 var DS_MODULES = [
+  // 消息正文现在一条会话一个 doc（《39》§8.3），kv 里只剩很小的索引与迁移标记
   { id: 'chat', label: '聊天', kv: [
-    'chat.account', 'chat.contacts', 'chat.messages', 'chat.favorites',
+    'chat.account', 'chat.contacts', 'chat.msg.index', 'chat.msg.v', 'chat.favorites',
     'chat.ai.jobs', 'chat.face.skin', 'chat.wall.skin', 'chat.bubble.skin',
     'chat.voice.cast'
-  ], blob: [] },
+  ], blob: [], doc: ['chat.msg.'] },
 
   { id: 'role', label: '角色与设定', kv: [
     'profile.characters', 'world.books', 'world.categories', 'preset.list', 'preset.active'
@@ -49,19 +50,6 @@ var DS_MODULES = [
 // 漏登记的后果是：部分导出丢图，以及清理时把还在用的图当孤儿删掉。
 // 不用「id 长得像 i<时间戳>-<序号> 就当资产」这种模式匹配 —— 猜错一次就是删掉用户的照片
 var DS_ASSET_REFS = {
-  // { 会话id: [消息, …] }，照片消息的 src 就是 assetId
-  'chat.messages': function(v, out) {
-    if (!v || typeof v !== 'object') return
-    for (var cid in v) {
-      if (!Object.prototype.hasOwnProperty.call(v, cid)) continue
-      var list = v[cid]
-      if (Object.prototype.toString.call(list) !== '[object Array]') continue
-      for (var i = 0; i < list.length; i++) {
-        var m = list[i]
-        if (m && m.kind === 'photo' && typeof m.src === 'string' && m.src) out[m.src] = true
-      }
-    }
-  },
   // { 会话id: { img, opa, dim, blur } }
   'chat.wall.skin': function(v, out) {
     if (!v || typeof v !== 'object') return
@@ -72,6 +60,21 @@ var DS_ASSET_REFS = {
     }
   }
 }
+
+// doc 键 → assetId。**这张表漏了就会把还在用的照片当孤儿删掉**，
+// 与上面那张 kv 表同等重要。目前只有一条：一条会话的消息数组，照片消息的 src 就是 assetId
+var DS_DOC_ASSET_REFS = [
+  { prefix: 'chat.msg.', take: function(v, out) {
+    if (Object.prototype.toString.call(v) !== '[object Array]') return
+    for (var i = 0; i < v.length; i++) {
+      var m = v[i]
+      if (m && m.kind === 'photo' && typeof m.src === 'string' && m.src) out[m.src] = true
+    }
+  } }
+]
+
+// 「聊天记录里的照片」认的就是这个前缀。dsScan 里那一组按钮靠它把范围收在聊天上
+var DS_CHAT_DOC_PREFIX = 'chat.msg.'
 
 var DS_OTHER = { id: 'other', label: '未归类' }
 
@@ -190,6 +193,17 @@ function dsBlobOwner(key) {
   return DS_OTHER.id
 }
 
+function dsDocOwner(key) {
+  for (var i = 0; i < DS_MODULES.length; i++) {
+    var pre = DS_MODULES[i].doc
+    if (!pre) continue
+    for (var j = 0; j < pre.length; j++) {
+      if (key.indexOf(pre[j]) === 0) return DS_MODULES[i].id
+    }
+  }
+  return DS_OTHER.id
+}
+
 // 从这些 kv 键里收集全部被引用的 assetId
 function dsCollectRefs(keys) {
   var out = {}
@@ -198,6 +212,46 @@ function dsCollectRefs(keys) {
     DS_ASSET_REFS[keys[i]](storeGet(keys[i], null), out)
   }
   return out
+}
+
+// 这个 doc 键该用哪个提取器，认不出返回 null
+function dsDocRefTaker(key) {
+  for (var i = 0; i < DS_DOC_ASSET_REFS.length; i++) {
+    if (key.indexOf(DS_DOC_ASSET_REFS[i].prefix) === 0) return DS_DOC_ASSET_REFS[i].take
+  }
+  return null
+}
+
+// 走一趟 doc 仓库把引用到的 assetId 收齐。
+// **一条一条读，读完就丢** —— 一次性全拉进内存正是这次改造要避免的事（《39》§8.9 ③）。
+// onlyPrefix 给定时只看那一类 doc（「聊天记录里的照片」那一组按钮要用）。
+// pick 是一张 { 键: true }：给了就只看表里那些；再加 invert 就反过来，只看**不在**表里的。
+// 清理那一路要的正是这两问 —— 「要删的引用了哪些图」与「留下来的引用了哪些图」
+function dsWalkDocRefs(out, done, fail, onlyPrefix, pick, invert) {
+  storeDocKeys(onlyPrefix || '', function(keys) {
+    step(0)
+
+    function step(i) {
+      if (i >= keys.length) { done(out); return }
+      if (pick) {
+        var hit = pick[keys[i]] === true
+        if (hit === !!invert) { step(i + 1); return }
+      }
+      var take = dsDocRefTaker(keys[i])
+      if (!take) { step(i + 1); return }
+      // storeDocGet 本身就是异步的，天然让出了主线程，不必再额外补 setTimeout
+      storeDocGet(keys[i], function(v) {
+        take(v, out)
+        step(i + 1)
+      }, function() { step(i + 1) })
+    }
+  }, fail)
+}
+
+// kv 与 doc 两边的引用一起收齐。**导出与孤儿检测都要走它**，
+// 少走 doc 那一半的后果是：导出丢图、清理时把还在用的照片当孤儿删掉
+function dsCollectRefsAll(kvKeys, done, fail) {
+  dsWalkDocRefs(dsCollectRefs(kvKeys), done, fail)
 }
 
 // ===== 分批走 blob 仓库 =====
@@ -252,20 +306,45 @@ function dsScan(done, alive) {
     bump(owner, dsJsonBytes(storeGet(keys[i], null)))
   }
 
+  // doc 仓库不参与开机装载，用量得自己走一趟读出来（《39》§8.8）。
+  // 一条一条读、读完就丢，与 dsWalkDocRefs 同一个理由
+  function scanDocs(next) {
+    storeDocKeys('', function(docKeys) {
+      step(0)
+
+      function step(i) {
+        if (i >= docKeys.length) { next(); return }
+        var owner = dsDocOwner(docKeys[i])
+        if (owner === DS_OTHER.id) stray.push(docKeys[i])
+        storeDocGet(docKeys[i], function(v) {
+          bump(owner, dsJsonBytes(v))
+          step(i + 1)
+        }, function() { step(i + 1) })
+      }
+    }, next)
+  }
+
   function finish() {
     // 漏登记要当场看得见，而不是半年后在「我的数据怎么没备份上」里看见
     if (stray.length) {
       console.warn('数据存储页：这些键没有登记在 DS_MODULES 里，已归入「未归类」 —— ' + stray.join(', '))
     }
 
-    // 孤儿 = blob 里有、但全表没人引用的图。这是唯一能安全删的一类图片
-    var refs = dsCollectRefs(keys)
+    // 孤儿 = blob 里有、但全表没人引用的图。这是唯一能安全删的一类图片。
+    // **kv 与 doc 两边都要问** —— 只问 kv 的话会话里的照片会被全判成孤儿删光
+    dsCollectRefsAll(keys, function(refs) {
+      // 聊天记录里的照片：**只问 chat.msg.* 那一族**，不合并 chat.wall.skin ——
+      // 聊天背景不算「聊天记录中的图片」，这是这一组功能的边界
+      dsWalkDocRefs({}, function(chatRefs) {
+        finishWithRefs(refs, chatRefs)
+      }, function() { finishWithRefs(refs, {}) }, DS_CHAT_DOC_PREFIX)
+    }, function() { finishWithRefs({}, {}) })
+  }
+
+  function finishWithRefs(refs, chatRefs) {
     var orphans = []
     var orphanBytes = 0
 
-    // 聊天记录里的照片：**只问 chat.messages 一个键**，不合并 chat.wall.skin ——
-    // 聊天背景不算「聊天记录中的图片」，这是这一组功能的边界
-    var chatRefs = dsCollectRefs(['chat.messages'])
     var photos = { keys: [], bytes: 0 }
     var photosOld = { keys: [], bytes: 0 }
     var cutoff = Date.now() - DS_PHOTO_OLD_MS
@@ -327,9 +406,10 @@ function dsScan(done, alive) {
         imgAt[id] = value && typeof value.at === 'number' ? value.at : 0
       }
     },
-    done: finish,
+    // blob 走完再走 doc，两边都统计到了才出结果
+    done: function() { scanDocs(finish) },
     // 遍历失败也照样出结果：kv 那一半已经统计到了，比整页空白强
-    fail: finish
+    fail: function() { scanDocs(finish) }
   })
 }
 
@@ -860,7 +940,10 @@ function dsRunImport(file, mode) {
     _dsProgEl.textContent = '导入中… 已写入 ' + n + ' 项'
   }, function(stat) {
     if (seq !== _dsJob) return
-    var msg = '导入完成：新增 ' + stat.added + '，合并 ' + stat.merged + '，文件 ' + stat.blob
+    var msg = '导入完成：新增 ' + stat.added + '，合并 ' + stat.merged +
+              '，会话 ' + stat.doc + '，文件 ' + stat.blob
+    // 老备份里那份聊天记录是拆开写进来的，单说一句 —— 不说的话用户看不出它去了哪
+    if (stat.legacy) msg += '（含旧版备份里的 ' + stat.legacy + ' 条会话）'
     if (stat.bad) msg += '，' + stat.bad + ' 条读不出来'
     if (!stat.whole) msg += '（文件不完整，已尽量恢复）'
     dsReload(msg)
@@ -892,19 +975,41 @@ function dsRunClear(mods) {
   var seq = ++_dsJob
   dsSetBusy('清理中', '清理中…')
 
-  var plan = dsioPlan(mods)
-  var gone = {}
-  var i
-  for (i = 0; i < plan.kvKeys.length; i++) gone[plan.kvKeys[i]] = true
-
-  // 留下来的键还引用着哪些图 —— 这些一张都不能删
-  var rest = []
-  var all = storeKeys()
-  for (i = 0; i < all.length; i++) {
-    if (!gone[all[i]]) rest.push(all[i])
+  function stop() {
+    if (seq !== _dsJob) return
+    dsSetBusy('')
+    showToast('清理失败，请重试')
   }
-  var keep = dsCollectRefs(rest)
 
+  dsioPlan(mods, function(plan) {
+    if (seq !== _dsJob) return
+
+    var gone = {}
+    var goneDoc = {}
+    var i
+    for (i = 0; i < plan.kvKeys.length; i++) gone[plan.kvKeys[i]] = true
+    for (i = 0; i < plan.docKeys.length; i++) goneDoc[plan.docKeys[i]] = true
+
+    // 留下来的 kv 键还引用着哪些图
+    var rest = []
+    var all = storeKeys()
+    for (i = 0; i < all.length; i++) {
+      if (!gone[all[i]]) rest.push(all[i])
+    }
+
+    // 要删的那些 doc 引用了哪些图（这些可以删），留下来的 doc 引用了哪些图（这些一张都不能删）。
+    // 两趟都是一条一条读、读完就丢
+    dsWalkDocRefs({}, function(doomed) {
+      dsWalkDocRefs(dsCollectRefs(rest), function(keep) {
+        if (seq !== _dsJob) return
+        dsClearBlobs(seq, plan, doomed, keep, stop)
+      }, stop, '', goneDoc, true)
+    }, stop, '', goneDoc)
+  }, stop)
+}
+
+// doomed：要删的模块引用的图；keep：留下来的东西引用的图。两边都有的不能删
+function dsClearBlobs(seq, plan, doomed, keep, stop) {
   var blobKeys = []
   dsWalkBlobs({
     alive: function() { return seq === _dsJob },
@@ -914,22 +1019,16 @@ function dsRunClear(mods) {
       }
       if (key.indexOf(ASSET_PREFIX) !== 0) return
       var id = key.slice(ASSET_PREFIX.length)
-      if (plan.refs[id] && !keep[id]) blobKeys.push(key)
+      if (doomed[id] && !keep[id]) blobKeys.push(key)
     },
     done: function() {
       if (seq !== _dsJob) return
       storePurge(plan.kvKeys, blobKeys, function() {
-        dsReload('已清理 ' + plan.kvKeys.length + ' 项数据、' + blobKeys.length + ' 个文件')
-      }, function() {
-        dsSetBusy('')
-        showToast('清理失败，请重试')
-      })
+        dsReload('已清理 ' + (plan.kvKeys.length + plan.docKeys.length) +
+                 ' 项数据、' + blobKeys.length + ' 个文件')
+      }, stop, plan.docKeys)
     },
-    fail: function() {
-      if (seq !== _dsJob) return
-      dsSetBusy('')
-      showToast('清理失败，请重试')
-    }
+    fail: stop
   })
 }
 
