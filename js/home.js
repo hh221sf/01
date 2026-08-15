@@ -272,10 +272,34 @@ function showDevBanner(appName) {
 }
 
 // ===== 打开应用 =====
+// 页面代码是点下去才加载的（《39》§5.1）。P0 阶段所有应用共用 rest 这一包，
+// P1 会把它拆成一个应用一包，这里的形状不变。
+//
+// **必须先加载完再打开**：openXxxPage() 会建 DOM、填数据、强制回流一次之后才播滑入，
+// 所以滑入动画的第一帧就是最终的样子。抢在加载完之前打开就会闪
+var _openAppBusy = false
+
 function openApp(appId) {
   var app = homeAppById(appId)
   if (!app) return                // 找不到就静默忽略，不能显示错误的名称
 
+  if (typeof qpReady === 'function' && !qpReady('rest')) {
+    if (_openAppBusy) return      // 加载途中再点一下就忽略，不排队也不重复发请求
+    _openAppBusy = true
+    qpLoad('rest', function() {
+      _openAppBusy = false
+      openApp(appId)
+    }, function() {
+      _openAppBusy = false
+      showToast('打开失败，请检查网络')
+    })
+    return
+  }
+
+  openAppNow(appId, app)
+}
+
+function openAppNow(appId, app) {
   // 已经有真实页面的应用在这里分流，其余仍走「功能开发中」横幅
   if (appId === 'chat') {
     openChatApp()                 // chat-main.js 提供：按有没有账号分流到注册页 / 主页面

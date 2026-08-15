@@ -4,19 +4,18 @@
 // 要自己管 #home-page 的 visibility。
 // 已落地的真功能：壁纸、图标（换图 / 换色 / 改文字）。其余分类只有 UI 外壳。
 
+// ⚠️ 壁纸与图标皮肤的**数据与套用**已经搬去 js/beautify-core.js（《39》§2.1）：
+// BEAUTY_KEY_WALL / BEAUTY_BLOB_WALL / BEAUTY_KEY_ICONS / BEAUTY_BLOB_ICON / BEAUTY_NAME_MAX、
+// _btWallUrl / _btIcons / _btIconImgs，以及 btHex / btApplyWallpaper /
+// beautyApplyIconSkin / beautyRefreshIcons / btLoadIconImage 全在那边。
+// **这里绝不能再 var 一遍** —— 本文件是点进美化页才加载的，重新声明会把开机时
+// 读好的壁纸与图标皮肤抹掉，表现是「一进美化页壁纸就没了」。
+
 var BEAUTY_SLIDE = 300           // 与 .api-page 的 transform 过渡时长一致
 
-// 壁纸的 Data URL 有几百 KB，不能进 kv：kv 是开机全量读进内存的
-var BEAUTY_KEY_WALL = 'beauty.wallpaper'        // { kind: 'default' | 'image' }
-var BEAUTY_BLOB_WALL = 'beauty.wallpaper.img'   // Data URL，走二进制仓库
 var BEAUTY_WALL_MAX = 1600       // 最长边缩到这个像素再存，原图一张能有十几 MB
 var BEAUTY_WALL_Q = 0.86
-
-// 图标皮肤：只存改过的字段，没改过的应用连键都不留
-var BEAUTY_KEY_ICONS = 'beauty.icons'           // { [appId]: { name, color, img } }
-var BEAUTY_BLOB_ICON = 'beauty.icon.'           // + appId，每个自定义图标一份
 var BEAUTY_ICON_MAX = 256        // 图标显示只有 60px，@3x 也就 180
-var BEAUTY_NAME_MAX = 6          // 再长 .icon-label 就要省略号了
 
 var BEAUTY_ICON_SIZE = 16
 var BEAUTY_SOON_ICON_SIZE = 22
@@ -55,12 +54,7 @@ var _btPickBtnEl = null
 var _btResetBtnEl = null
 var _btTimer = null
 
-var _btWallUrl = ''              // 当前壁纸 Data URL，空串表示默认灰阶
 var _btWallSeq = 0               // 读图请求序号，连选两张时旧的那张作废
-
-// 图标：皮肤只存文字与颜色，图片本体单独放在 _btIconImgs 里，不进 kv
-var _btIcons = {}                // { [appId]: { name, color, img } }
-var _btIconImgs = {}             // { [appId]: Data URL }
 var _btIconSeq = 0
 var _btIconRowsEl = null
 var _btModalEl = null
@@ -522,12 +516,6 @@ function btResetWallpaper() {
 }
 
 // 主屏底色写在 home.css 的 #home-page 上，这里只叠一层背景图
-function btApplyWallpaper(url) {
-  var home = document.getElementById('home-page')
-  if (!home) return
-  home.style.backgroundImage = url ? 'url("' + url + '")' : ''
-}
-
 function btSyncWallUI() {
   if (_btPreviewEl) _btPreviewEl.style.backgroundImage = _btWallUrl ? 'url("' + _btWallUrl + '")' : ''
   if (_btStateNameEl) _btStateNameEl.textContent = _btWallUrl ? '自定义壁纸' : '默认壁纸'
@@ -570,59 +558,6 @@ function btSaveIcons() {
 
 // 主屏上的图标节点由 home.js 建，这里只往上打皮肤。
 // home.js 的两个 create 函数会回调本函数，所以拖到 Dock 后重建的节点也带着皮肤。
-function beautyApplyIconSkin(el, appId) {
-  if (!el) return
-  var app = homeAppById(appId)
-  if (!app) return
-  var skin = _btIcons[appId] || {}
-
-  var labelEl = el.querySelector('.icon-label') || el.querySelector('span')
-  var name = skin.name || app.name
-  if (labelEl) {
-    labelEl.textContent = name
-    // Dock 的名字被 CSS 藏了，这里照样写，拖回主屏时不必再补一次
-    if (skin.text) labelEl.style.color = skin.text
-    else labelEl.style.removeProperty('color')
-  }
-  // Dock 的名字被 CSS 藏了，读屏只能读 aria-label，两处要一起改
-  if (el.getAttribute('aria-label') !== null) el.setAttribute('aria-label', name)
-
-  var bg = el.querySelector('.icon-bg') || el.querySelector('.dock-icon-bg')
-  if (!bg) return
-
-  if (skin.color) bg.style.setProperty('--icon-color', skin.color)
-  else bg.style.removeProperty('--icon-color')
-
-  // 只是把值挂上去，玻璃态没人读它；纯色态由 setting-theme.css 取用
-  if (skin.bg) bg.style.setProperty('--icon-fill', skin.bg)
-  else bg.style.removeProperty('--icon-fill')
-
-  var img = bg.querySelector('.icon-img')
-  var src = _btIconImgs[appId]
-  if (src) {
-    if (!img) {
-      img = document.createElement('img')
-      img.className = 'icon-img'
-      img.alt = ''
-      bg.appendChild(img)        // 排在玻璃描边的 ::before / ::after 之下
-    }
-    if (img.getAttribute('src') !== src) img.src = src
-    bg.classList.add('has-img')
-  } else {
-    if (img) bg.removeChild(img)
-    bg.classList.remove('has-img')
-  }
-}
-
-function beautyRefreshIcons() {
-  var home = document.getElementById('home-page')
-  if (!home) return
-  var els = home.querySelectorAll('[data-app]')
-  for (var i = 0; i < els.length; i++) {
-    beautyApplyIconSkin(els[i], els[i].getAttribute('data-app'))
-  }
-}
-
 // 一个图标当前状态的一句话，列表右下角那行。
 // 只分「动过 / 没动过」两种，不逐项列出来 —— 五项全改那行会撑到换行
 function btSkinSummary(appId) {
@@ -737,14 +672,7 @@ function btSetIconName(value) {
   btAfterIconChange()
 }
 
-// 只认六位十六进制。色块给的本来就合规，取色器进来的这一串则要自己把关：
-// 它最后会拼进 btChipHtml() 的 style 属性里，escapeHtml() 拦不住
-// `red;background:url(...)` 这种
-function btHex(v) {
-  if (typeof v !== 'string') return ''
-  var t = v.trim().toLowerCase()
-  return /^#[0-9a-f]{6}$/.test(t) ? t : ''
-}
+// btHex() 在 beautify-core.js 里（取色器进来的色值要过它，理由见那边）
 
 function btIsSwatch(v) {
   var t = btHex(v)
@@ -820,47 +748,9 @@ function btResetIcon() {
   storeBlobDel(BEAUTY_BLOB_ICON + appId)
 }
 
-// ===== 开机恢复 =====
-// 大块不参与开机装载，所以是异步的：先出默认样子，图读回来再盖上去
-storeReady(function() {
-  var cfg = storeGet(BEAUTY_KEY_WALL, null)
-  if (cfg && cfg.kind === 'image') {
-    storeBlobGet(BEAUTY_BLOB_WALL, function(v) {
-      if (typeof v !== 'string' || !v) return
-      _btWallUrl = v
-      btApplyWallpaper(v)
-      btSyncWallUI()             // 页面还没建时这里全是空引用，建页时会再同步一次
-    }, function() {})
-  }
-
-  var saved = storeGet(BEAUTY_KEY_ICONS, null)
-  if (!saved || typeof saved !== 'object') return
-  for (var id in saved) {
-    if (!Object.prototype.hasOwnProperty.call(saved, id)) continue
-    if (!homeAppById(id)) continue          // 应用清单改过之后，认不出的键直接丢掉
-    var s = saved[id] || {}
-    _btIcons[id] = { }
-    if (s.name) _btIcons[id].name = String(s.name).slice(0, BEAUTY_NAME_MAX)
-    // 三个颜色过一遍 btHex()：存里那份可能是手改的，不合规的当没设过
-    if (btHex(s.color)) _btIcons[id].color = btHex(s.color)
-    if (btHex(s.bg)) _btIcons[id].bg = btHex(s.bg)
-    if (btHex(s.text)) _btIcons[id].text = btHex(s.text)
-    if (s.img) {
-      _btIcons[id].img = 1
-      btLoadIconImage(id)
-    }
-  }
-  beautyRefreshIcons()
-})
-
-function btLoadIconImage(appId) {
-  storeBlobGet(BEAUTY_BLOB_ICON + appId, function(v) {
-    if (typeof v !== 'string' || !v) return
-    _btIconImgs[appId] = v
-    beautyRefreshIcons()
-    btRenderIconRows()           // 页面还没建时是空引用，建页时会再渲染一次
-  }, function() {})
-}
+// 开机恢复搬去了 js/beautify-core.js 的 beautyBoot()，由 boot.js 在开屏动画期间调用 ——
+// 本文件现在是点进美化页才加载的，挂在这里等于永远不恢复（《39》§2.1）。
+// 那边还带着 btLoadIconImage()，换图之后要重读的地方直接调它
 
 // ===== 打开 =====
 function openBeautyPage() {
